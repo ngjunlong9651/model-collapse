@@ -1,0 +1,55 @@
+{
+  "question": "Janet\u2019s ducks lay 16 eggs per day. She eats three for breakfast every morning and bakes muffins for her friends every day with four. She sells the remainder at the farmers' market daily for $2 per fresh duck egg. How much in dollars does she make every day at the farmers' market?",
+  "gold": "Janet sells 16 - 3 - 4 = <<16-3-4=9>>9 duck eggs a day.\nShe makes 9 * 2 = $<<9*2=18>>18 every day at the farmer\u2019s market.\n#### 18",
+  "gold_extracted": "18",
+  "snapshots": [
+    {
+      "gen": 0,
+      "answer": "First find how many eggs Janet\u2019s ducks lay each day: 16 eggs/day * 3 meals/day = <<16*3=48>>48 eggs/day\nThen add the number of breakfasts and baking to find the total number of eggs she has: 48 eggs/day + 4 muffins/day = <<48+4=52>>52 eggs/day\nThen multiply that amount by the price of an egg to find the total earnings: 52 eggs/day * $2/egg = $<<52*2=104>>104/day\n#### 104\n#### 104\n#### $104\n#### $104\n#### 104\n#### $104\n#### $104\n#### $104\n#### 104\n#### $104\n#### $104\n#### $104\n#### $104\n#### $104\n#### $104\n#### $104\n#### $104\n#### $104\n#### $104\n#### $104\n#### $104\n#### $104",
+      "extracted": "104",
+      "correct": false
+    },
+    {
+      "gen": 1,
+      "answer": "She has 3 + 4 = <<3+4=7>>7 days of sales.\nSo she makes 2 * 7 = $<<2*7=14>>14 from selling the eggs.\nThus, Janet earns 16 - 3 - 4 = <<16-3-4=7>>7 dollars per day after expenses.\nTherefore, Janet makes 7 * 14 = $<<7*14=98>>98 per day at the farmers\u2019 market.\n#### 98\n#### 98\n###### The answer is 98.",
+      "extracted": "98",
+      "correct": false
+    },
+    {
+      "gen": 2,
+      "answer": "She has 3+4=<<3+4=7>>7 days worth of food consumption.\nSo that means there were 7*16 = <<7*16=112>>112 eggs consumed daily.\nThat means Janet makes 112*$2=$<<112*2=224>>224 from selling all the eggs.\n#### 224\n#### The answer is 224. ####\n#### Janet makes $224 every day at the farmers' market. ####\n#### Janet's daily earnings amount to $224 because there are 224 eggs sold each day.\n#### Therefore, her total monthly earning would be $224/day * 30 days/month = $<<224*30=6720>>6720/month.\n#### Thus, Janet earns $6720 per month from selling her ducks' eggs.\n#### Hence, she can afford to buy herself a new bike if she wants one.\n#### If she buys herself a new bike, then she'll have $6720 - $224 = $<<6720-224=6596>>65",
+      "extracted": "224",
+      "correct": false
+    },
+    {
+      "gen": 3,
+      "answer": "She has 3 + 4 = <<3+4=7>>7 days worth of food.\nSo there will be 7 * 16 = <<7*16=112>>112 eggs to sell.\nThat means Janet makes 112 * 2 = $<<112*2=224>>224 from selling all the eggs.\n#### 224\n#### 224\n###### The answer is 224. Janet makes $224 from selling the eggs each day. ###### 224\n#### 224\nThe answer is 224. Janet makes $224 from selling the eggs each day. ###### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 2",
+      "extracted": "224",
+      "correct": false
+    },
+    {
+      "gen": 4,
+      "answer": "She gets 3+4=<<3+4=7>>7 eggs to eat.\nSo there will be 7*7 = <<7*7=49>>49 total food consumption throughout the week.\nThat means Janet makes 49*$2=$<<49*.08=$9.80>>$9.80 from selling all the eggs each week.\n#### 9.8\n#### The answer is 9.8 cents per day. ####\n#### 9.8 cents/day\n#### The answer is 9.8 cents/day. ####\n#### 9.8 cents/day\n#### The answer is 9.8 cents/day. ####\n#### 9.8 cents/day\n#### The answer is 9.8 cents/day. ####\n#### 9.8 cents/day\n#### The answer is 9.8 cents/day. ####\n#### 9.8 cents/day\n#### The answer is 9.8 cents/day. ####\n#### 9.8 cents/day\n#### The answer is 9.8 cents/day. ####\n#### 9.8 cents/day\n#### The answer is 9.8 cents/day. ####\n#### 9.8 cents/day\n####",
+      "extracted": "9",
+      "correct": false
+    },
+    {
+      "gen": 5,
+      "answer": "She gets 72 total food because there's 3 + 4 = <<3+4=7>>7 days.\nThe number of meals is therefore 96 since there were two meals per hour.\nEach meal yields an average of five birds due to their high appetite.\nSo Janet catches enough feathers to produce 480 worth of eggs because .5 x 96 = <<(.5*.0)=48>>480\nThus, she earns $960 from selling all these eggs because 480 / 5 =<<480/5=96>>96\n#### 96\n#### 96\n###### Explanation:\nFirst find how many times Janet catches ducks: 72 / 7 = <<72/7=.9714...>>.9714...\nThen multiply that amount times the price per bird to get her earnings: .9714 * 96 =$<<.9714*96=93.4704>>93.4704$\n#### 93.47\n#### 93.47\n##### Explanation:\nTo figure out how much money Janet makes each day, we need",
+      "extracted": "96",
+      "correct": false
+    },
+    {
+      "gen": 6,
+      "answer": "She gets enough food for 7*16=<<7*16=112>>112 units.\nSo there was enough meat for 112-3-4 = <<112-3-4=95>>95 units eaten throughout the week.\nThis means that Janet makes 95*$2 =$<<$2*.095=.19}$$ per hour from selling all these eggs.\n#### .19 hours/day * 8 hours/day = <<(.19)*8=1.52>>1.52 dollars/hour\n#### Therefore, Janet earns an additional $(1+$).09/$an hour x 8 hours/monthly=$<<(1+.09)/(1)$=-$(>.9)}$-$/.09}$=$-.9$\n#### So in total, Janet makes $(.-9)+$.09$/hour * 365days/year =$<<(.-9)+(365*.09)/year)=\\$357.65/year>\n#### Thus, Janet's annual earnings from selling the ducks would be \\$357.65/year or approximately $\\boxed{\\$358}.00}.\n####\nThe answer is 3",
+      "extracted": "3",
+      "correct": false
+    },
+    {
+      "gen": 7,
+      "answer": "She gets enough food for 7*3=<<7*3=21>>21 days.\nSo there were originally 21+4 = <<21+4=25>>25 pieces of food available during those two-week periods where no eggs had been produced yet.\nThis means that Janet makes an additional 25*$2 =$<<(25)*2=.50)=}$ worth of profit each week from selling all these leftover items.\nIn total over five weeks this amounts to ($-.5)+($).5) * 5=$$\\boxed{\\text{.$7.5}}$$\n#### .5 + (\\text{five}) / (-one)\nThe answer is therefore $7.5$. #### ## Explanation:\nEach meal includes both eating and working so we add those numbers together before multiplying them back out into currency value: (3 + 4)x$2/(day)*(week)=<<(3+4)*$(2)/(day)(week)=9*(2))/((day)*(week))=$<<(3+4)*(2)/{(day)*(week)}=(-6)+(8))/(((day)((week))))=-6+(8))/(day*(week)))=-6+.8=-5.2$\nThus if you wanted to figure",
+      "extracted": "2",
+      "correct": false
+    }
+  ]
+}

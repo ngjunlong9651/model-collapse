@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+*.log
+*.log.*
+wandb/
+runs/
+results/
+.claude/
+*.tar.gz
+.monitor_state
+*_pid.txt
+resume_pid.txt
+resume_proc.xml

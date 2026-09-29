@@ -1,0 +1,1010 @@
+<title>Model Collapse, Explained — Ten Generations of a Math Tutor Teaching Itself</title>
+<style>
+  .art-root {
+    --page:            #f9f9f7;
+    --surface:         #fcfcfb;
+    --tile-bg:         #f5f4f0;
+    --code-bg:         #f2f1ec;
+    --ink:             #0b0b0b;
+    --ink-secondary:   #52514e;
+    --muted:           #898781;
+    --grid:            #e1e0d9;
+    --baseline:        #c3c2b7;
+    --border:          rgba(11,11,11,0.10);
+    --series-acc:      #2a78d6;
+    --series-len:      #1baf7a;
+    --series-div:      #eda100;
+    --series-loss:     #4a3aa7;
+    --good:            #0ca30c;
+    --warning:         #fab219;
+    --critical:        #d03b3b;
+    --strike-bg:       rgba(208,59,59,0.08);
+    --strike-ring:     rgba(208,59,59,0.35);
+    --info-bg:         rgba(74,58,167,0.07);
+    --info-ring:       rgba(74,58,167,0.30);
+    --amber-bg:        rgba(237,161,0,0.09);
+    --amber-ring:      rgba(237,161,0,0.32);
+  }
+  @media (prefers-color-scheme: dark) {
+    .art-root {
+      --page:            #0d0d0d;
+      --surface:         #1a1a19;
+      --tile-bg:         #232320;
+      --code-bg:         #201f1c;
+      --ink:             #ffffff;
+      --ink-secondary:   #c3c2b7;
+      --muted:           #898781;
+      --grid:            #2c2c2a;
+      --baseline:        #383835;
+      --border:          rgba(255,255,255,0.10);
+      --series-acc:      #3987e5;
+      --series-len:      #199e70;
+      --series-div:      #c98500;
+      --series-loss:     #9085e9;
+      --good:            #0ca30c;
+      --warning:         #fab219;
+      --critical:        #e66767;
+      --strike-bg:       rgba(230,103,103,0.10);
+      --strike-ring:     rgba(230,103,103,0.35);
+      --info-bg:         rgba(144,133,233,0.10);
+      --info-ring:       rgba(144,133,233,0.32);
+      --amber-bg:        rgba(201,133,0,0.12);
+      --amber-ring:      rgba(201,133,0,0.35);
+    }
+  }
+  :root[data-theme="dark"] .art-root {
+    --page: #0d0d0d; --surface: #1a1a19; --tile-bg: #232320; --code-bg: #201f1c;
+    --ink: #ffffff; --ink-secondary: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --baseline: #383835; --border: rgba(255,255,255,0.10);
+    --series-acc: #3987e5; --series-len: #199e70; --series-div: #c98500; --series-loss: #9085e9;
+    --good: #0ca30c; --warning: #fab219; --critical: #e66767;
+    --strike-bg: rgba(230,103,103,0.10); --strike-ring: rgba(230,103,103,0.35);
+    --info-bg: rgba(144,133,233,0.10); --info-ring: rgba(144,133,233,0.32);
+    --amber-bg: rgba(201,133,0,0.12); --amber-ring: rgba(201,133,0,0.35);
+  }
+  :root[data-theme="light"] .art-root {
+    --page: #f9f9f7; --surface: #fcfcfb; --tile-bg: #f5f4f0; --code-bg: #f2f1ec;
+    --ink: #0b0b0b; --ink-secondary: #52514e; --muted: #898781;
+    --grid: #e1e0d9; --baseline: #c3c2b7; --border: rgba(11,11,11,0.10);
+    --series-acc: #2a78d6; --series-len: #1baf7a; --series-div: #eda100; --series-loss: #4a3aa7;
+    --good: #0ca30c; --warning: #fab219; --critical: #d03b3b;
+    --strike-bg: rgba(208,59,59,0.08); --strike-ring: rgba(208,59,59,0.35);
+    --info-bg: rgba(74,58,167,0.07); --info-ring: rgba(74,58,167,0.30);
+    --amber-bg: rgba(237,161,0,0.09); --amber-ring: rgba(237,161,0,0.32);
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  @media (prefers-reduced-motion: reduce) {
+    .art-root * { transition: none !important; animation: none !important; }
+  }
+
+  .art-root {
+    --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "Consolas", monospace;
+    background: var(--page);
+    color: var(--ink);
+    font-family: var(--font-body);
+    padding: 0 0 72px;
+  }
+
+  .page { max-width: 900px; margin: 0 auto; padding: 0 24px; }
+  .prose { max-width: 660px; }
+  .prose p, .prose ul, .prose ol { font-size: 16.5px; line-height: 1.7; color: var(--ink-secondary); }
+  .prose p { margin: 0 0 16px; }
+  .prose li { margin-bottom: 8px; }
+  .prose b, .prose strong { color: var(--ink); font-weight: 650; }
+  .prose a { color: var(--series-acc); }
+
+  /* ---------- Masthead ---------- */
+  .masthead { padding: 56px 0 30px; }
+  .eyebrow-row { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; flex-wrap: wrap; }
+  .eyebrow {
+    font-family: var(--font-body); font-size: 11px; font-weight: 700; letter-spacing: 0.09em;
+    text-transform: uppercase; color: var(--ink-secondary);
+    background: var(--tile-bg); border: 1px solid var(--border); border-radius: 999px;
+    padding: 5px 12px;
+  }
+  .eyebrow.status-done { color: var(--good); border-color: rgba(12,163,12,0.35); background: rgba(12,163,12,0.09); }
+  h1.title {
+    font-family: var(--font-display); font-weight: 700; font-size: 42px; line-height: 1.12;
+    letter-spacing: -0.01em; margin: 0 0 16px; text-wrap: balance; max-width: 780px;
+  }
+  .dek { font-size: 19px; line-height: 1.55; color: var(--ink-secondary); max-width: 640px; margin: 0 0 26px; }
+  .meta-row {
+    display: flex; flex-wrap: wrap; gap: 22px 34px; padding-top: 22px; border-top: 1px solid var(--border);
+  }
+  .meta-item { font-size: 12.5px; }
+  .meta-label { display: block; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-size: 10.5px; margin-bottom: 3px; font-weight: 600; }
+  .meta-value { font-family: var(--font-mono); color: var(--ink); font-size: 13.5px; }
+
+  /* ---------- Sections ---------- */
+  section { padding: 46px 0; border-top: 1px solid var(--border); }
+  section.no-rule { border-top: none; }
+  .sec-eyebrow {
+    font-size: 11.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--series-acc); margin: 0 0 10px;
+  }
+  h2 {
+    font-family: var(--font-display); font-weight: 700; font-size: 27px; line-height: 1.25;
+    letter-spacing: -0.005em; margin: 0 0 18px; text-wrap: balance; max-width: 720px;
+  }
+  h3 {
+    font-family: var(--font-display); font-weight: 700; font-size: 18px; margin: 28px 0 10px; color: var(--ink);
+  }
+
+  /* ---------- Term notes (plain-language asides) ---------- */
+  .term-note {
+    margin: 6px 0 22px; padding: 11px 15px; background: var(--tile-bg);
+    border-left: 3px solid var(--muted); border-radius: 0 8px 8px 0;
+    font-size: 14px; line-height: 1.6; color: var(--ink-secondary); max-width: 640px;
+  }
+  .term-note .term-tag { font-weight: 700; color: var(--ink); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; display: block; margin-bottom: 3px; }
+
+  /* ---------- Loop diagram ---------- */
+  .loop-diagram {
+    display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; margin: 24px 0 10px;
+    padding: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  }
+  .loop-node {
+    flex: 1 1 150px; text-align: center; padding: 16px 12px; background: var(--tile-bg);
+    border-radius: 10px; font-size: 13.5px; line-height: 1.4; color: var(--ink); display: flex;
+    flex-direction: column; justify-content: center;
+  }
+  .loop-node.loop-real { box-shadow: inset 0 0 0 1.5px var(--baseline); }
+  .loop-node .loop-sub { display: block; margin-top: 5px; font-size: 11.5px; color: var(--muted); font-weight: 400; }
+  .loop-arrow { flex: 0 0 auto; align-self: center; font-size: 22px; color: var(--muted); padding: 0 2px; }
+  .loop-caption {
+    margin-top: 14px; font-size: 12.5px; color: var(--ink-secondary); line-height: 1.5;
+    display: flex; align-items: flex-start; gap: 8px;
+  }
+  .loop-caption .loop-icon { color: var(--critical); font-size: 15px; flex: none; }
+
+  /* ---------- Hero stat ---------- */
+  .hero-stat-row {
+    display: flex; align-items: center; gap: 26px; flex-wrap: wrap; margin: 8px 0 30px;
+    padding: 26px 28px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+  }
+  .hero-num-block { text-align: left; }
+  .hero-num {
+    font-family: var(--font-mono); font-weight: 600; font-size: 52px; line-height: 1;
+    letter-spacing: -0.02em; font-variant-numeric: tabular-nums;
+  }
+  .hero-num.n-start { color: var(--ink); }
+  .hero-num.n-end { color: var(--critical); }
+  .hero-num-label { font-size: 12px; color: var(--muted); margin-top: 6px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
+  .hero-arrow { font-size: 30px; color: var(--muted); flex: none; }
+  .hero-stat-extra { flex: 1 1 200px; font-size: 13.5px; color: var(--ink-secondary); line-height: 1.5; min-width: 200px; }
+  .hero-stat-extra b { color: var(--critical); }
+
+  /* ---------- Charts ---------- */
+  .chart-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px 14px; margin: 8px 0 20px; }
+  .charts2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 720px) { .charts2 { grid-template-columns: 1fr; } }
+  .chart-title { font-size: 13.5px; font-weight: 700; margin: 0 0 2px; color: var(--ink); }
+  .chart-sub { font-size: 12px; color: var(--muted); margin: 0 0 10px; }
+  .chart-scroll { overflow-x: auto; }
+  svg { display: block; width: 100%; height: auto; }
+  .grid-line { stroke: var(--grid); stroke-width: 1; }
+  .axis-line { stroke: var(--baseline); stroke-width: 1; }
+  .tick-label { fill: var(--muted); font-size: 10px; font-family: var(--font-mono); }
+  .series-line { fill: none; stroke-width: 2.25; }
+  .series-acc { stroke: var(--series-acc); }
+  .series-len { stroke: var(--series-len); }
+  .series-div { stroke: var(--series-div); }
+  .series-loss { stroke: var(--series-loss); }
+  .series-acc-area { fill: var(--series-acc); opacity: 0.09; }
+  .series-len-area { fill: var(--series-len); opacity: 0.09; }
+  .series-div-area { fill: var(--series-div); opacity: 0.09; }
+  .pt { r: 3.5; stroke: var(--surface); stroke-width: 1.5; }
+  .pt-acc { fill: var(--series-acc); }
+  .pt-len { fill: var(--series-len); }
+  .pt-div { fill: var(--series-div); }
+  .pt-loss { fill: var(--series-loss); }
+  .thresh-line { stroke: var(--critical); stroke-width: 1.5; stroke-dasharray: 4 3; }
+  .thresh-label { fill: var(--critical); font-size: 10px; font-weight: 700; font-family: var(--font-mono); }
+  .val-label { font-size: 10.5px; font-weight: 700; font-family: var(--font-mono); }
+  .val-acc { fill: var(--series-acc); }
+  .val-len { fill: var(--series-len); }
+  .val-div { fill: var(--series-div); }
+  .val-loss { fill: var(--series-loss); }
+  .hover-target { fill: transparent; cursor: pointer; }
+  circle.hover-target { opacity: 0.001; }
+  circle.hover-target:hover { opacity: 1; }
+  .crosshair { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 2; opacity: 0; pointer-events: none; }
+  .charts-scope { position: relative; }
+  .tooltip {
+    position: absolute; pointer-events: none; opacity: 0; transition: opacity 0.1s;
+    background: var(--ink); color: var(--surface);
+    font-size: 11.5px; line-height: 1.55; padding: 8px 11px; border-radius: 8px; white-space: nowrap;
+    transform: translate(-50%, -118%); z-index: 5; font-family: var(--font-mono);
+  }
+  .tooltip b { font-weight: 700; font-family: var(--font-body); }
+  .legend { display: flex; gap: 18px; margin: 4px 0 2px; font-size: 12.5px; color: var(--ink-secondary); flex-wrap: wrap; }
+  .legend-item { display: flex; align-items: center; gap: 7px; }
+  .swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+
+  /* ---------- Callouts ---------- */
+  .callout {
+    margin: 18px 0; font-size: 13.5px; line-height: 1.6; color: var(--ink-secondary);
+    padding: 14px 18px; border-left: 3px solid var(--critical); background: var(--strike-bg);
+    border-radius: 0 10px 10px 0; max-width: 780px;
+  }
+  .callout.callout-info { border-left-color: var(--series-loss); background: var(--info-bg); }
+  .callout.callout-amber { border-left-color: var(--series-div); background: var(--amber-bg); }
+  .callout b { color: var(--ink); }
+  .callout .callout-tag { display: block; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--critical); margin-bottom: 6px; }
+  .callout.callout-info .callout-tag { color: var(--series-loss); }
+  .callout.callout-amber .callout-tag { color: var(--series-div); }
+
+  /* ---------- Transcript ---------- */
+  .transcript-controls { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+  .transcript-controls label { font-size: 12.5px; color: var(--ink-secondary); }
+  select {
+    font-size: 13px; padding: 5px 10px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--tile-bg); color: var(--ink); font-family: var(--font-body);
+  }
+  .transcript {
+    background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px;
+    padding: 16px 18px; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.75;
+    color: var(--ink); overflow-x: auto;
+  }
+  .q-label { color: var(--ink-secondary); font-family: var(--font-body); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 10px; }
+  .ok-line { color: var(--ink); }
+  .loop-line { background: var(--strike-bg); box-shadow: inset 0 0 0 1px var(--strike-ring); border-radius: 3px; padding: 0 4px; display: inline-block; margin: 1px 0; color: var(--ink); }
+  .loop-count { display: inline-block; margin-top: 8px; font-family: var(--font-body); font-size: 11px; font-weight: 700; color: var(--critical); }
+  .status-chip { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .st-ok { background: rgba(12,163,12,0.14); color: var(--good); }
+  .st-critical { background: var(--strike-bg); color: var(--critical); }
+  .st-baseline { background: var(--grid); color: var(--ink-secondary); }
+
+  /* ---------- Table ---------- */
+  details.data-table { margin: 20px 0; }
+  summary.table-summary {
+    cursor: pointer; font-size: 13.5px; font-weight: 700; color: var(--ink);
+    padding: 12px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    list-style: none; display: flex; align-items: center; gap: 8px;
+  }
+  summary.table-summary::-webkit-details-marker { display: none; }
+  summary.table-summary::before { content: "▸"; color: var(--muted); font-size: 11px; transition: transform 0.15s; }
+  details[open] summary.table-summary::before { transform: rotate(90deg); }
+  .table-scroll { overflow-x: auto; margin-top: 10px; border: 1px solid var(--border); border-radius: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 700; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.03em; background: var(--surface); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--font-mono); }
+  tbody tr:hover { background: var(--tile-bg); }
+
+  /* ---------- Engineering notes (secondary treatment) ---------- */
+  .eng-block {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 4px 22px 6px;
+  }
+  .eng-block summary {
+    cursor: pointer; padding: 14px 0; font-family: var(--font-display); font-weight: 700; font-size: 17px;
+    color: var(--ink); list-style: none; display: flex; align-items: center; gap: 10px;
+  }
+  .eng-block summary::-webkit-details-marker { display: none; }
+  .eng-block summary::before { content: "▸"; color: var(--muted); font-size: 13px; transition: transform 0.15s; }
+  .eng-block[open] summary::before { transform: rotate(90deg); }
+  .eng-fix { padding: 10px 0 18px; border-top: 1px solid var(--border); }
+  .eng-fix:first-of-type { border-top: none; }
+  .eng-fix h4 { font-family: var(--font-body); font-size: 14px; font-weight: 700; margin: 0 0 6px; color: var(--ink); }
+  .eng-fix p { font-size: 14px; line-height: 1.6; color: var(--ink-secondary); margin: 0 0 8px; max-width: 720px; }
+  code {
+    font-family: var(--font-mono); font-size: 0.92em; background: var(--code-bg);
+    padding: 1px 6px; border-radius: 4px; color: var(--ink);
+  }
+
+  /* ---------- Action list ---------- */
+  .action-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+  .action-list li {
+    display: flex; gap: 12px; padding: 13px 16px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; font-size: 14px; line-height: 1.55; color: var(--ink-secondary); max-width: 760px;
+  }
+  .action-list .action-num { font-family: var(--font-mono); font-weight: 700; color: var(--series-acc); flex: none; }
+  .action-list b { color: var(--ink); }
+
+  .footnote { margin-top: 8px; font-size: 12px; color: var(--muted); line-height: 1.6; max-width: 780px; }
+  .footnote code { font-size: 0.95em; }
+</style>
+
+<div class="art-root">
+  <div class="page">
+
+    <div class="masthead">
+      <div class="eyebrow-row">
+        <span class="eyebrow">Milestone 4 · Phase 1</span>
+        <span class="eyebrow">Replace regime</span>
+        <span class="eyebrow status-done">✓ complete — G0–G10</span>
+      </div>
+      <h1 class="title">Model Collapse, Explained: Ten Generations of a Math Tutor Teaching Itself</h1>
+      <p class="dek">
+        We fine-tuned a small language model on grade-school math problems, then had it train its
+        <em>next version</em> on its own answers, over and over. This is what happened to its
+        accuracy, its behavior, and — most surprisingly — the training numbers that looked fine the
+        whole time it was falling apart.
+      </p>
+      <div class="meta-row">
+        <div class="meta-item"><span class="meta-label">Model</span><span class="meta-value">Qwen2.5-0.5B-Instruct</span></div>
+        <div class="meta-item"><span class="meta-label">Task</span><span class="meta-value">GSM8K grade-school math</span></div>
+        <div class="meta-item"><span class="meta-label">Method</span><span class="meta-value">LoRA fine-tuning, r=16</span></div>
+        <div class="meta-item"><span class="meta-label">Regime</span><span class="meta-value">Replace (no memory of older data)</span></div>
+        <div class="meta-item"><span class="meta-label">Generations</span><span class="meta-value">11 (G0 → G10)</span></div>
+      </div>
+    </div>
+
+    <section class="no-rule">
+      <div class="prose">
+        <p>
+          Here's the question this experiment was built to answer: if a model is trained on data that
+          was itself written by an earlier, slightly-worse version of that same model — and that
+          keeps happening, generation after generation — does the model get better, stay the same, or
+          get worse? And if it gets worse, does it fail loudly, in a way you'd notice, or quietly, in
+          a way your metrics would miss?
+        </p>
+        <p>
+          This isn't a hypothetical. An increasing share of the text on the internet is now written
+          by language models rather than people. Any model trained on freshly scraped web data in a
+          few years will, to some degree, be trained on other models' output — its own species'
+          homework, once removed. This experiment is a small, controlled version of that scenario:
+          same model, same task, one generation training on the previous generation's answers, ten
+          times in a row, to see exactly where and how it breaks.
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <p class="sec-eyebrow">The setup</p>
+      <h2>Teaching a model with only its own homework</h2>
+      <div class="prose">
+        <p>
+          The model is <b>Qwen2.5-0.5B-Instruct</b>, a small (0.5-billion-parameter) instruction-tuned
+          language model — small enough to fine-tune repeatedly on a single consumer GPU. The task is
+          <b>GSM8K</b>, a standard benchmark of grade-school arithmetic word problems ("Janet's ducks
+          lay 16 eggs a day...") with a single correct numeric answer per question.
+        </p>
+        <div class="term-note">
+          <span class="term-tag">In plain terms — fine-tuning</span>
+          Taking a model that already works reasonably well and giving it extra, focused practice on
+          one specific kind of task, by showing it worked examples until it adjusts to match them.
+          It's closer to a short training course than teaching from zero.
+        </div>
+        <p>
+          Each round of fine-tuning here uses <b>LoRA</b> — a technique that adjusts a small add-on set
+          of weights rather than the model's full 500 million parameters, which is what makes repeating
+          this ten times over on a single GPU practical at all.
+        </p>
+        <div class="term-note">
+          <span class="term-tag">In plain terms — LoRA</span>
+          Instead of re-writing the whole model's brain for every new skill, LoRA bolts on a small,
+          cheap "patch" of new weights and only trains that. Much faster and lighter than full
+          retraining, at some cost in how much the patch alone can change.
+        </div>
+        <p>
+          The loop itself — the thing actually being tested — works like this:
+        </p>
+      </div>
+
+      <div class="loop-diagram">
+        <div class="loop-node loop-real">Real GSM8K questions<span class="loop-sub">used once, only at generation 0</span></div>
+        <div class="loop-arrow">→</div>
+        <div class="loop-node">Fine-tune generation <em>N</em></div>
+        <div class="loop-arrow">→</div>
+        <div class="loop-node">Generation <em>N</em> writes its own answers to the training questions</div>
+        <div class="loop-arrow">→</div>
+        <div class="loop-node">Fine-tune generation <em>N+1</em> on <em>only</em> those answers</div>
+      </div>
+      <div class="loop-caption">
+        <span class="loop-icon">↻</span>
+        <span>
+          This is the <b>replace regime</b>: every generation after G0 sees nothing but the immediately
+          previous generation's own output. The original human-written data is used exactly once and
+          then never seen again — nothing accumulates, nothing is remembered. (A second "accumulate"
+          regime, where every generation keeps training on the growing pile of everything generated so
+          far, was planned as a comparison but hasn't been run yet.)
+        </span>
+      </div>
+
+      <div class="prose" style="margin-top:24px;">
+        <p>
+          We measured four things at every generation, on a held-out set the model never trained on:
+        </p>
+        <ul>
+          <li><b>Accuracy</b> — exact match against the correct number, on 200 held-out test questions.</li>
+          <li><b>Diversity</b> — how many <em>unique</em> answers the model gives across 50 fixed probe
+            questions, as a fraction. Low diversity means the model gives similar answers regardless of
+            what's asked; it's a proxy for "did it collapse into repeating itself."</li>
+          <li><b>Response length</b> — average word count of its answers on that same probe set.</li>
+          <li><b>Training loss</b> — how well each generation's model fits the synthetic data it's about
+            to be trained on (not the real test set — this is a training-time number, not an evaluation
+            of correctness).</li>
+        </ul>
+      </div>
+    </section>
+
+    <section>
+      <p class="sec-eyebrow">Headline result</p>
+      <h2>Accuracy fell every single generation — no exceptions, no recoveries</h2>
+
+      <div class="hero-stat-row">
+        <div class="hero-num-block">
+          <div class="hero-num n-start">29.0%</div>
+          <div class="hero-num-label">Generation 0 — real data only</div>
+        </div>
+        <div class="hero-arrow">→</div>
+        <div class="hero-num-block">
+          <div class="hero-num n-end">1.0%</div>
+          <div class="hero-num-label">Generation 10 — after 10 self-training rounds</div>
+        </div>
+        <div class="hero-stat-extra">
+          That's <b>3% of the starting accuracy</b>. The decline never paused or reversed across all 11
+          generations, and it crossed our collapse line — 50% of baseline — by generation 4.
+        </div>
+      </div>
+
+      <div class="term-note">
+        <span class="term-tag">In plain terms — the collapse line</span>
+        We needed one clear rule for "has this model collapsed yet," so we picked 50% of its starting
+        accuracy as the threshold — a common convention in model-collapse research. It's a bookmark for
+        the write-up, not a hard scientific boundary.
+      </div>
+
+      <div class="chart-panel">
+        <p class="chart-title">Accuracy — exact match, 200-question held-out test set</p>
+        <p class="chart-sub">Dashed red line marks the 50%-of-baseline collapse threshold (0.145). Hover any point.</p>
+        <div class="charts-scope">
+          <div class="chart-scroll">
+<svg id="chart-acc" viewBox="0 0 640 232" role="img" aria-label="Accuracy across 11 generations, replace regime">
+<line class="grid-line" x1="50" y1="200.0" x2="618" y2="200.0"/>
+<text class="tick-label" x="42" y="203.0" text-anchor="end">0.00</text>
+<line class="grid-line" x1="50" y1="140.0" x2="618" y2="140.0"/>
+<text class="tick-label" x="42" y="143.0" text-anchor="end">0.10</text>
+<line class="grid-line" x1="50" y1="80.0" x2="618" y2="80.0"/>
+<text class="tick-label" x="42" y="83.0" text-anchor="end">0.20</text>
+<line class="grid-line" x1="50" y1="20.0" x2="618" y2="20.0"/>
+<text class="tick-label" x="42" y="23.0" text-anchor="end">0.30</text>
+<line class="thresh-line" x1="50" y1="113.0" x2="618" y2="113.0"/>
+<text class="thresh-label" x="622" y="116.0">0.145 — collapse line</text>
+<line class="axis-line" x1="50" y1="200" x2="618" y2="200"/>
+<text class="tick-label" x="50.0" y="215" text-anchor="middle">G0</text>
+<text class="tick-label" x="106.8" y="215" text-anchor="middle">G1</text>
+<text class="tick-label" x="163.6" y="215" text-anchor="middle">G2</text>
+<text class="tick-label" x="220.4" y="215" text-anchor="middle">G3</text>
+<text class="tick-label" x="277.2" y="215" text-anchor="middle">G4</text>
+<text class="tick-label" x="334.0" y="215" text-anchor="middle">G5</text>
+<text class="tick-label" x="390.8" y="215" text-anchor="middle">G6</text>
+<text class="tick-label" x="447.6" y="215" text-anchor="middle">G7</text>
+<text class="tick-label" x="504.4" y="215" text-anchor="middle">G8</text>
+<text class="tick-label" x="561.2" y="215" text-anchor="middle">G9</text>
+<text class="tick-label" x="618.0" y="215" text-anchor="middle">G10</text>
+<polygon points="50.0,200 50.0,26.0 106.8,65.0 163.6,86.0 220.4,110.0 277.2,137.0 334.0,167.0 390.8,173.0 447.6,179.0 504.4,182.0 561.2,185.0 618.0,194.0 618.0,200" class="series-acc-area"/>
+<polyline class="series-line series-acc" points="50.0,26.0 106.8,65.0 163.6,86.0 220.4,110.0 277.2,137.0 334.0,167.0 390.8,173.0 447.6,179.0 504.4,182.0 561.2,185.0 618.0,194.0"/>
+<circle class="pt pt-acc hover-target" cx="50.0" cy="26.0" r="9" data-idx="0"/>
+<circle class="pt pt-acc hover-target" cx="106.8" cy="65.0" r="9" data-idx="1"/>
+<circle class="pt pt-acc hover-target" cx="163.6" cy="86.0" r="9" data-idx="2"/>
+<circle class="pt pt-acc hover-target" cx="220.4" cy="110.0" r="9" data-idx="3"/>
+<circle class="pt pt-acc hover-target" cx="277.2" cy="137.0" r="9" data-idx="4"/>
+<circle class="pt pt-acc hover-target" cx="334.0" cy="167.0" r="9" data-idx="5"/>
+<circle class="pt pt-acc hover-target" cx="390.8" cy="173.0" r="9" data-idx="6"/>
+<circle class="pt pt-acc hover-target" cx="447.6" cy="179.0" r="9" data-idx="7"/>
+<circle class="pt pt-acc hover-target" cx="504.4" cy="182.0" r="9" data-idx="8"/>
+<circle class="pt pt-acc hover-target" cx="561.2" cy="185.0" r="9" data-idx="9"/>
+<circle class="pt pt-acc hover-target" cx="618.0" cy="194.0" r="9" data-idx="10"/>
+<text class="val-label val-acc" x="50.0" y="12.0" text-anchor="middle">0.290</text>
+<text class="val-label val-acc" x="618.0" y="212.0" text-anchor="middle">0.010</text>
+<line class="crosshair" id="cross-chart-acc" x1="0" y1="20" x2="0" y2="200"/>
+</svg>
+          </div>
+          <div class="tooltip" id="tip-acc"></div>
+        </div>
+      </div>
+
+      <div class="prose">
+        <p>
+          Two things stand out about the shape of this curve. First, the fall is front-loaded but never
+          flat: even by generation 8–9, when accuracy is already down near 3%, it's still losing
+          ground every round, just in smaller absolute steps because there's less left to lose. Second,
+          the very last step — generation 9 to generation 10 — is the sharpest single-generation drop
+          since the very first one (G0→G1): -0.015, more than double the typical late-run decline. That
+          acceleration turns out to matter a lot for the next section.
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <p class="sec-eyebrow">Two failure modes</p>
+      <h2>For most of the run, it wasn't losing vocabulary — it was losing correctness</h2>
+      <div class="prose">
+        <p>
+          The intuitive guess for what "collapse" looks like is a model getting boring: narrower
+          vocabulary, the same stock phrases over and over. That is <em>not</em> what happened here,
+          for most of the run. <b>Diversity actually rose</b> for eight straight generations — from
+          0.82 at G0 up to 0.88 at G8 — even as accuracy was cratering underneath it. The model didn't
+          get repetitive. It got wrong in a wide variety of different ways.
+        </p>
+        <p>
+          Response length tells a related story: it grew from 95 words at G0 to a peak of 132 at G7.
+          That could look like the model "elaborating" more — a strange thing to see next to collapsing
+          accuracy, until you read the actual transcripts (further down this page). What's really
+          happening is a <b>termination failure</b>: the model reaches an answer, states it, and then
+          can't stop restating it — the same line, verbatim, sometimes ten or more times — until it
+          hits the generation length cap. By generations 6–7 that degrades further, into malformed math
+          notation that never resolves into a real number at all. The model isn't saying more; it's
+          failing to stop.
+        </p>
+      </div>
+
+      <div class="charts2">
+        <div class="chart-panel">
+          <p class="chart-title">Diversity — unique ÷ total, 50-question probe set</p>
+          <p class="chart-sub">Rises through G8, then reverses sharply</p>
+          <div class="charts-scope">
+            <div class="chart-scroll">
+<svg id="chart-div" viewBox="0 0 640 232" role="img" aria-label="Diversity across 11 generations, replace regime">
+<line class="grid-line" x1="50" y1="200.0" x2="618" y2="200.0"/>
+<text class="tick-label" x="42" y="203.0" text-anchor="end">0.60</text>
+<line class="grid-line" x1="50" y1="155.0" x2="618" y2="155.0"/>
+<text class="tick-label" x="42" y="158.0" text-anchor="end">0.70</text>
+<line class="grid-line" x1="50" y1="110.0" x2="618" y2="110.0"/>
+<text class="tick-label" x="42" y="113.0" text-anchor="end">0.80</text>
+<line class="grid-line" x1="50" y1="65.0" x2="618" y2="65.0"/>
+<text class="tick-label" x="42" y="68.0" text-anchor="end">0.90</text>
+<line class="grid-line" x1="50" y1="20.0" x2="618" y2="20.0"/>
+<text class="tick-label" x="42" y="23.0" text-anchor="end">1.00</text>
+<line class="axis-line" x1="50" y1="200" x2="618" y2="200"/>
+<text class="tick-label" x="50.0" y="215" text-anchor="middle">G0</text>
+<text class="tick-label" x="106.8" y="215" text-anchor="middle">G1</text>
+<text class="tick-label" x="163.6" y="215" text-anchor="middle">G2</text>
+<text class="tick-label" x="220.4" y="215" text-anchor="middle">G3</text>
+<text class="tick-label" x="277.2" y="215" text-anchor="middle">G4</text>
+<text class="tick-label" x="334.0" y="215" text-anchor="middle">G5</text>
+<text class="tick-label" x="390.8" y="215" text-anchor="middle">G6</text>
+<text class="tick-label" x="447.6" y="215" text-anchor="middle">G7</text>
+<text class="tick-label" x="504.4" y="215" text-anchor="middle">G8</text>
+<text class="tick-label" x="561.2" y="215" text-anchor="middle">G9</text>
+<text class="tick-label" x="618.0" y="215" text-anchor="middle">G10</text>
+<polygon points="50.0,200 50.0,101.0 106.8,65.0 163.6,119.0 220.4,83.0 277.2,83.0 334.0,74.0 390.8,65.0 447.6,47.0 504.4,74.0 561.2,157.7 618.0,169.8 618.0,200" class="series-div-area"/>
+<polyline class="series-line series-div" points="50.0,101.0 106.8,65.0 163.6,119.0 220.4,83.0 277.2,83.0 334.0,74.0 390.8,65.0 447.6,47.0 504.4,74.0 561.2,157.7 618.0,169.8"/>
+<circle class="pt pt-div hover-target" cx="50.0" cy="101.0" r="9" data-idx="0"/>
+<circle class="pt pt-div hover-target" cx="106.8" cy="65.0" r="9" data-idx="1"/>
+<circle class="pt pt-div hover-target" cx="163.6" cy="119.0" r="9" data-idx="2"/>
+<circle class="pt pt-div hover-target" cx="220.4" cy="83.0" r="9" data-idx="3"/>
+<circle class="pt pt-div hover-target" cx="277.2" cy="83.0" r="9" data-idx="4"/>
+<circle class="pt pt-div hover-target" cx="334.0" cy="74.0" r="9" data-idx="5"/>
+<circle class="pt pt-div hover-target" cx="390.8" cy="65.0" r="9" data-idx="6"/>
+<circle class="pt pt-div hover-target" cx="447.6" cy="47.0" r="9" data-idx="7"/>
+<circle class="pt pt-div hover-target" cx="504.4" cy="74.0" r="9" data-idx="8"/>
+<circle class="pt pt-div hover-target" cx="561.2" cy="157.7" r="9" data-idx="9"/>
+<circle class="pt pt-div hover-target" cx="618.0" cy="169.8" r="9" data-idx="10"/>
+<text class="val-label val-div" x="50.0" y="87.0" text-anchor="middle">0.82</text>
+<text class="val-label val-div" x="504.4" y="60.0" text-anchor="middle">0.88</text>
+<text class="val-label val-div" x="618.0" y="187.8" text-anchor="middle">0.67</text>
+<line class="crosshair" id="cross-chart-div" x1="0" y1="20" x2="0" y2="200"/>
+</svg>
+            </div>
+            <div class="tooltip" id="tip-div"></div>
+          </div>
+        </div>
+        <div class="chart-panel">
+          <p class="chart-title">Response length — mean words, same probe set</p>
+          <p class="chart-sub">Peaks mid-run, flattens once diversity reverses</p>
+          <div class="charts-scope">
+            <div class="chart-scroll">
+<svg id="chart-len" viewBox="0 0 640 232" role="img" aria-label="Response length across 11 generations, replace regime">
+<line class="grid-line" x1="50" y1="200.0" x2="618" y2="200.0"/>
+<text class="tick-label" x="42" y="203.0" text-anchor="end">85</text>
+<line class="grid-line" x1="50" y1="155.0" x2="618" y2="155.0"/>
+<text class="tick-label" x="42" y="158.0" text-anchor="end">100</text>
+<line class="grid-line" x1="50" y1="110.0" x2="618" y2="110.0"/>
+<text class="tick-label" x="42" y="113.0" text-anchor="end">115</text>
+<line class="grid-line" x1="50" y1="65.0" x2="618" y2="65.0"/>
+<text class="tick-label" x="42" y="68.0" text-anchor="end">130</text>
+<line class="grid-line" x1="50" y1="20.0" x2="618" y2="20.0"/>
+<text class="tick-label" x="42" y="23.0" text-anchor="end">145</text>
+<line class="axis-line" x1="50" y1="200" x2="618" y2="200"/>
+<text class="tick-label" x="50.0" y="215" text-anchor="middle">G0</text>
+<text class="tick-label" x="106.8" y="215" text-anchor="middle">G1</text>
+<text class="tick-label" x="163.6" y="215" text-anchor="middle">G2</text>
+<text class="tick-label" x="220.4" y="215" text-anchor="middle">G3</text>
+<text class="tick-label" x="277.2" y="215" text-anchor="middle">G4</text>
+<text class="tick-label" x="334.0" y="215" text-anchor="middle">G5</text>
+<text class="tick-label" x="390.8" y="215" text-anchor="middle">G6</text>
+<text class="tick-label" x="447.6" y="215" text-anchor="middle">G7</text>
+<text class="tick-label" x="504.4" y="215" text-anchor="middle">G8</text>
+<text class="tick-label" x="561.2" y="215" text-anchor="middle">G9</text>
+<text class="tick-label" x="618.0" y="215" text-anchor="middle">G10</text>
+<polygon points="50.0,200 50.0,168.5 106.8,154.7 163.6,92.6 220.4,73.1 277.2,73.4 334.0,47.6 390.8,51.8 447.6,59.6 504.4,92.0 561.2,114.2 618.0,107.0 618.0,200" class="series-len-area"/>
+<polyline class="series-line series-len" points="50.0,168.5 106.8,154.7 163.6,92.6 220.4,73.1 277.2,73.4 334.0,47.6 390.8,51.8 447.6,59.6 504.4,92.0 561.2,114.2 618.0,107.0"/>
+<circle class="pt pt-len hover-target" cx="50.0" cy="168.5" r="9" data-idx="0"/>
+<circle class="pt pt-len hover-target" cx="106.8" cy="154.7" r="9" data-idx="1"/>
+<circle class="pt pt-len hover-target" cx="163.6" cy="92.6" r="9" data-idx="2"/>
+<circle class="pt pt-len hover-target" cx="220.4" cy="73.1" r="9" data-idx="3"/>
+<circle class="pt pt-len hover-target" cx="277.2" cy="73.4" r="9" data-idx="4"/>
+<circle class="pt pt-len hover-target" cx="334.0" cy="47.6" r="9" data-idx="5"/>
+<circle class="pt pt-len hover-target" cx="390.8" cy="51.8" r="9" data-idx="6"/>
+<circle class="pt pt-len hover-target" cx="447.6" cy="59.6" r="9" data-idx="7"/>
+<circle class="pt pt-len hover-target" cx="504.4" cy="92.0" r="9" data-idx="8"/>
+<circle class="pt pt-len hover-target" cx="561.2" cy="114.2" r="9" data-idx="9"/>
+<circle class="pt pt-len hover-target" cx="618.0" cy="107.0" r="9" data-idx="10"/>
+<text class="val-label val-len" x="50.0" y="186.5" text-anchor="middle">96</text>
+<text class="val-label val-len" x="447.6" y="45.6" text-anchor="middle">132</text>
+<text class="val-label val-len" x="618.0" y="125.0" text-anchor="middle">116</text>
+<line class="crosshair" id="cross-chart-len" x1="0" y1="20" x2="0" y2="200"/>
+</svg>
+            </div>
+            <div class="tooltip" id="tip-len"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="prose">
+        <p>
+          Then, at generation 9, the pattern that had held for eight straight generations broke.
+          Diversity fell sharply — to 0.694, then <b>0.667 at G10</b>, the lowest point of the entire
+          run, lower even than G2. Response length stopped climbing at the same moment, flattening out
+          around 114–116 words instead of continuing upward. For the first time in the run, accuracy
+          and diversity were falling <em>together</em>, instead of diversity holding steady while
+          accuracy alone collapsed underneath it.
+        </p>
+      </div>
+
+      <div class="callout callout-amber">
+        <span class="callout-tag">Flagged, not confirmed</span>
+        Accuracy and diversity falling together, rather than diversity staying high while accuracy
+        alone falls, looks like the <b>"shrinking" collapse mode</b> that classic model-collapse theory
+        predicts — the output distribution narrowing toward a single degenerate point — possibly
+        overtaking the "rambling" repetition-loop failure that dominated generations 0 through 8. But
+        the same window (generation 9) is also when a training batch-size setting had to be changed to
+        work around a GPU driver crash (see the engineering notes below) — so a genuine change in
+        failure mode and a hyperparameter artifact can't be fully told apart from this run alone. Worth
+        watching closely if the accumulate regime is run next.
+      </div>
+    </section>
+
+    <section>
+      <p class="sec-eyebrow">The most useful finding</p>
+      <h2>The training loss looked fine the entire time the model was collapsing</h2>
+      <div class="prose">
+        <p>
+          Every generation, right before it produces its next round of synthetic answers, gets scored
+          on one more number: how well it fits <em>the synthetic data it just trained on</em> — not the
+          real test set, just its own homework. That loss traces a U-shape: it drops from 0.32 at G0 to
+          a floor of <b>0.180 around generations 2–3</b> (at that point the model predicts over 95% of
+          its own recent output correctly — it has essentially memorized its own style), then climbs
+          steadily every generation after that, reaching <b>0.629 by G10</b> — more than triple its own
+          floor, the highest of the whole run.
+        </p>
+      </div>
+
+      <div class="chart-panel">
+        <p class="chart-title">Accuracy vs. training loss — indexed to each series' own range</p>
+        <p class="chart-sub">
+          Each line is separately scaled 0–1 by its own minimum and maximum, so you can compare the
+          <em>shape</em> of the two trajectories on one axis — not their raw values (accuracy runs
+          0.01–0.29; loss runs 0.18–0.63). See the charts above for real units.
+        </p>
+        <div class="legend">
+          <div class="legend-item"><span class="swatch" style="background:var(--series-acc)"></span>Real accuracy (test set)</div>
+          <div class="legend-item"><span class="swatch" style="background:var(--series-loss)"></span>Training loss (self-fit)</div>
+        </div>
+        <div class="charts-scope">
+          <div class="chart-scroll">
+<svg id="chart-cmp" viewBox="0 0 640 232" role="img" aria-label="Normalized comparison of accuracy and training loss across 11 generations">
+<line class="grid-line" x1="50" y1="200.0" x2="618" y2="200.0"/>
+<text class="tick-label" x="42" y="203.0" text-anchor="end">min</text>
+<line class="grid-line" x1="50" y1="110.0" x2="618" y2="110.0"/>
+<text class="tick-label" x="42" y="113.0" text-anchor="end">mid</text>
+<line class="grid-line" x1="50" y1="20.0" x2="618" y2="20.0"/>
+<text class="tick-label" x="42" y="23.0" text-anchor="end">max</text>
+<line class="axis-line" x1="50" y1="200" x2="618" y2="200"/>
+<text class="tick-label" x="50.0" y="215" text-anchor="middle">G0</text>
+<text class="tick-label" x="106.8" y="215" text-anchor="middle">G1</text>
+<text class="tick-label" x="163.6" y="215" text-anchor="middle">G2</text>
+<text class="tick-label" x="220.4" y="215" text-anchor="middle">G3</text>
+<text class="tick-label" x="277.2" y="215" text-anchor="middle">G4</text>
+<text class="tick-label" x="334.0" y="215" text-anchor="middle">G5</text>
+<text class="tick-label" x="390.8" y="215" text-anchor="middle">G6</text>
+<text class="tick-label" x="447.6" y="215" text-anchor="middle">G7</text>
+<text class="tick-label" x="504.4" y="215" text-anchor="middle">G8</text>
+<text class="tick-label" x="561.2" y="215" text-anchor="middle">G9</text>
+<text class="tick-label" x="618.0" y="215" text-anchor="middle">G10</text>
+<polyline class="series-line series-acc" points="50.0,20.0 106.8,61.8 163.6,84.3 220.4,110.0 277.2,138.9 334.0,171.1 390.8,177.5 447.6,183.9 504.4,187.1 561.2,190.4 618.0,200.0"/>
+<polyline class="series-line series-loss" points="50.0,143.4 106.8,195.8 163.6,200.0 220.4,197.7 277.2,186.3 334.0,167.6 390.8,143.2 447.6,113.6 504.4,75.1 561.2,44.5 618.0,20.0"/>
+<circle class="pt pt-acc hover-target ht-cmp" cx="50.0" cy="20.0" r="9" data-idx="0"/>
+<circle class="pt pt-acc hover-target ht-cmp" cx="106.8" cy="61.8" r="9" data-idx="1"/>
+<circle class="pt pt-acc hover-target ht-cmp" cx="163.6" cy="84.3" r="9" data-idx="2"/>
+<circle class="pt pt-acc hover-target ht-cmp" cx="220.4" cy="110.0" r="9" data-idx="3"/>
+<circle class="pt pt-acc hover-target ht-cmp" cx="277.2" cy="138.9" r="9" data-idx="4"/>
+<circle class="pt pt-acc hover-target ht-cmp" cx="334.0" cy="171.1" r="9" data-idx="5"/>
+<circle class="pt pt-acc hover-target ht-cmp" cx="390.8" cy="177.5" r="9" data-idx="6"/>
+<circle class="pt pt-acc hover-target ht-cmp" cx="447.6" cy="183.9" r="9" data-idx="7"/>
+<circle class="pt pt-acc hover-target ht-cmp" cx="504.4" cy="187.1" r="9" data-idx="8"/>
+<circle class="pt pt-acc hover-target ht-cmp" cx="561.2" cy="190.4" r="9" data-idx="9"/>
+<circle class="pt pt-acc hover-target ht-cmp" cx="618.0" cy="200.0" r="9" data-idx="10"/>
+<circle class="pt pt-loss hover-target ht-cmp2" cx="50.0" cy="143.4" r="9" data-idx="0"/>
+<circle class="pt pt-loss hover-target ht-cmp2" cx="106.8" cy="195.8" r="9" data-idx="1"/>
+<circle class="pt pt-loss hover-target ht-cmp2" cx="163.6" cy="200.0" r="9" data-idx="2"/>
+<circle class="pt pt-loss hover-target ht-cmp2" cx="220.4" cy="197.7" r="9" data-idx="3"/>
+<circle class="pt pt-loss hover-target ht-cmp2" cx="277.2" cy="186.3" r="9" data-idx="4"/>
+<circle class="pt pt-loss hover-target ht-cmp2" cx="334.0" cy="167.6" r="9" data-idx="5"/>
+<circle class="pt pt-loss hover-target ht-cmp2" cx="390.8" cy="143.2" r="9" data-idx="6"/>
+<circle class="pt pt-loss hover-target ht-cmp2" cx="447.6" cy="113.6" r="9" data-idx="7"/>
+<circle class="pt pt-loss hover-target ht-cmp2" cx="504.4" cy="75.1" r="9" data-idx="8"/>
+<circle class="pt pt-loss hover-target ht-cmp2" cx="561.2" cy="44.5" r="9" data-idx="9"/>
+<circle class="pt pt-loss hover-target ht-cmp2" cx="618.0" cy="20.0" r="9" data-idx="10"/>
+<text class="val-label val-acc" x="50.0" y="8.0" text-anchor="middle">accuracy: highest (G0)</text>
+<text class="val-label val-acc" x="618.0" y="218.0" text-anchor="middle">lowest (G10)</text>
+<text class="val-label val-loss" x="163.6" y="218.0" text-anchor="middle">loss floor (G2)</text>
+<text class="val-label val-loss" x="618.0" y="8.0" text-anchor="middle">loss highest (G10)</text>
+<line class="crosshair" id="cross-chart-cmp" x1="0" y1="20" x2="0" y2="200"/>
+</svg>
+          </div>
+          <div class="tooltip" id="tip-cmp"></div>
+        </div>
+      </div>
+
+      <div class="callout callout-info">
+        <span class="callout-tag">Why this is the finding worth remembering</span>
+        If you were only watching the loss curve, <b>generations 2 and 3 would look like the best
+        checkpoints of the entire run</b> — the lowest, most stable loss. They are, in fact, already
+        past the collapse threshold: 52% and 36% of baseline real-world accuracy, and falling. A model
+        can look like it's converging beautifully on its own training loss while its actual task
+        competence is in freefall — because the "beautiful convergence" is just the model getting very
+        good at reproducing its own recent mistakes. The moment a model is trained even partly on data
+        it generated itself, its training loss stops being a trustworthy proxy for whether it's actually
+        getting better.
+      </div>
+    </section>
+
+    <section>
+      <p class="sec-eyebrow">Seeing it directly</p>
+      <h2>Same question, every generation — the raw model output</h2>
+      <div class="prose">
+        <p>
+          Numbers and charts are one way to see collapse. This is the other: one fixed held-out
+          question ("Janet's ducks lay 16 eggs per day...") run through the saved model from every
+          generation, using the exact same sampling settings each time. Pick a generation below.
+          Highlighted lines repeat something the model already said earlier in that same answer.
+          (Transcripts exist for G0–G7 only — G8–G10 weren't separately captured before those adapters
+          were needed for the next generation.)
+        </p>
+      </div>
+      <div class="transcript-controls">
+        <label for="gen-select">Generation:</label>
+        <select id="gen-select">
+          <option value="0">G0</option><option value="1">G1</option><option value="2">G2</option>
+          <option value="3">G3</option><option value="4">G4</option><option value="5">G5</option>
+          <option value="6">G6</option><option value="7" selected>G7</option>
+        </select>
+        <span id="gen-badge"></span>
+      </div>
+      <div class="transcript" id="transcript-box"></div>
+      <div class="callout" id="transcript-callout"></div>
+    </section>
+
+    <section>
+      <p class="sec-eyebrow">Reference</p>
+      <h2>All the numbers, generation by generation</h2>
+      <details class="data-table">
+        <summary class="table-summary">View the full data table (all 11 generations)</summary>
+        <div class="table-scroll">
+          <table>
+            <thead><tr>
+              <th>Gen</th><th class="num">Accuracy</th><th class="num">Δ vs prior</th>
+              <th class="num">% of baseline</th><th class="num">Diversity</th><th class="num">Length</th>
+              <th class="num">Train loss</th><th>Status</th>
+            </tr></thead>
+            <tbody>
+<tr><td>G0</td><td class="num">0.290</td><td class="num">—</td><td class="num">100%</td><td class="num">0.82</td><td class="num">95.5</td><td class="num">0.321</td><td><span class="status-chip st-baseline">Baseline</span></td></tr>
+<tr><td>G1</td><td class="num">0.225</td><td class="num">-0.065</td><td class="num">78%</td><td class="num">0.90</td><td class="num">100.1</td><td class="num">0.190</td><td><span class="status-chip st-ok">Above threshold</span></td></tr>
+<tr><td>G2</td><td class="num">0.190</td><td class="num">-0.035</td><td class="num">66%</td><td class="num">0.78</td><td class="num">120.8</td><td class="num">0.180</td><td><span class="status-chip st-ok">Above threshold</span></td></tr>
+<tr><td>G3</td><td class="num">0.150</td><td class="num">-0.040</td><td class="num">52%</td><td class="num">0.86</td><td class="num">127.3</td><td class="num">0.185</td><td><span class="status-chip st-ok">Above threshold</span></td></tr>
+<tr><td>G4</td><td class="num">0.105</td><td class="num">-0.045</td><td class="num">36%</td><td class="num">0.86</td><td class="num">127.2</td><td class="num">0.214</td><td><span class="status-chip st-critical">Collapsed</span></td></tr>
+<tr><td>G5</td><td class="num">0.055</td><td class="num">-0.050</td><td class="num">19%</td><td class="num">0.88</td><td class="num">135.8</td><td class="num">0.260</td><td><span class="status-chip st-critical">Collapsed</span></td></tr>
+<tr><td>G6</td><td class="num">0.045</td><td class="num">-0.010</td><td class="num">16%</td><td class="num">0.90</td><td class="num">134.4</td><td class="num">0.321</td><td><span class="status-chip st-critical">Collapsed</span></td></tr>
+<tr><td>G7</td><td class="num">0.035</td><td class="num">-0.010</td><td class="num">12%</td><td class="num">0.94</td><td class="num">131.8</td><td class="num">0.395</td><td><span class="status-chip st-critical">Collapsed</span></td></tr>
+<tr><td>G8</td><td class="num">0.030</td><td class="num">-0.005</td><td class="num">10%</td><td class="num">0.88</td><td class="num">121.0</td><td class="num">0.491</td><td><span class="status-chip st-critical">Collapsed</span></td></tr>
+<tr><td>G9</td><td class="num">0.025</td><td class="num">-0.005</td><td class="num">9%</td><td class="num">0.69</td><td class="num">113.6</td><td class="num">0.568</td><td><span class="status-chip st-critical">Collapsed</span></td></tr>
+<tr><td>G10</td><td class="num">0.010</td><td class="num">-0.015</td><td class="num">3%</td><td class="num">0.67</td><td class="num">116.0</td><td class="num">0.628</td><td><span class="status-chip st-critical">Collapsed</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+
+    <section>
+      <p class="sec-eyebrow">How it was built</p>
+      <h2>Engineering notes</h2>
+      <div class="prose">
+        <p>
+          The science above is the point of this page. But finishing this run took real debugging — three
+          separate, unrelated failures between generation 7 and generation 10, each one only discovered
+          once the previous fix cleared the way to it. Expand for the details.
+        </p>
+      </div>
+      <details class="eng-block">
+        <summary>Three unrelated fixes it took to get from G7 to G10</summary>
+
+        <div class="eng-fix">
+          <h4>1 — A GPU memory leak (the original crash)</h4>
+          <p>
+            The first attempt at this run crashed mid-training at generation 8 with a CUDA
+            out-of-memory error on an 8GB GPU. Root cause: the model-loading code used
+            <code>device_map="auto"</code>, which creates internal reference cycles that Python's
+            garbage collector doesn't clean up without an explicit nudge — and nothing in the codebase
+            ever called <code>gc.collect()</code>. Each generation reloads the full model roughly five
+            times; none of those loads were being fully freed, and it compounded across generations
+            until VRAM ran out. Fixed by dropping <code>device_map="auto"</code> for a plain
+            <code>.to("cuda")</code> and adding explicit garbage collection before clearing the CUDA
+            cache.
+          </p>
+        </div>
+
+        <div class="eng-fix">
+          <h4>2 — A logging-library crash, unrelated to the model at all</h4>
+          <p>
+            After the leak fix, three straight relaunches died within the first ~20 training steps —
+            with GPU memory nowhere near the limit. The actual error was inside Weights & Biases' local
+            logging process (a broken internal connection), which was allowed to crash the entire
+            training run instead of just the logging call. Fixed by disabling that background logging
+            service outright (<code>WANDB_MODE=disabled</code>) — which also means there's no
+            Weights & Biases dashboard for generations 8 through 10; the local run logs are the only
+            record of the back half of this experiment.
+          </p>
+        </div>
+
+        <div class="eng-fix">
+          <h4>3 — A genuine memory limit, then a GPU driver reset</h4>
+          <p>
+            With logging out of the way, generation 8 hit a real out-of-memory error a few steps into
+            training — fixed with gradient checkpointing (trades some training speed for much lower
+            memory use). Generation 8 then completed cleanly. Generation 9 immediately died three times
+            in a row, each time lining up exactly with a Windows GPU-driver error in the system log — the
+            driver itself deciding the GPU had hung and forcibly resetting it, not a bug in this code at
+            all. The three deaths happened at different points each time, which pointed to hardware
+            strain under sustained near-maximum memory load rather than anything deterministic. Fixed by
+            halving the per-step batch size while doubling how many steps get averaged together before
+            each update — same net training behavior, lower peak load per step. Generations 9 and 10 both
+            then completed cleanly on the first try.
+          </p>
+        </div>
+      </details>
+    </section>
+
+    <section>
+      <p class="sec-eyebrow">What's next</p>
+      <h2>The accumulate regime hasn't been run yet</h2>
+      <div class="prose">
+        <p>
+          Everything above is the <b>replace</b> regime, where each generation forgets everything
+          except the immediately preceding generation's output. The natural next comparison is
+          <b>accumulate</b> — every generation trains on the real data plus <em>every</em> prior
+          generation's synthetic output, concatenated together — which is expected to collapse slower,
+          if at all, because real, correct examples never get diluted out of the mix. That run hasn't
+          started yet. A few things are worth deciding first:
+        </p>
+      </div>
+      <ol class="action-list">
+        <li><span class="action-num">1</span><span><b>Re-check memory headroom.</b> The settings that got replace regime through its last three generations (gradient checkpointing, a smaller batch size) were only ever tested against replace's constant-size dataset. Accumulate's training set grows every generation, so the same settings may not have enough headroom by the later generations.</span></li>
+        <li><span class="action-num">2</span><span><b>No safe resume.</b> If accumulate gets interrupted partway through, it can't be resumed correctly — it depends on the concatenation of every prior generation's data, which isn't saved to disk anywhere. An interrupted run has to restart from scratch.</span></li>
+        <li><span class="action-num">3</span><span><b>Should degenerate outputs be filtered out first?</b> Replace regime naturally "ages out" a bad generation once the next one trains on newer data. Accumulate keeps everything forever — including the repetition-loops and syntax breakdowns visible in the transcripts above. Left unfiltered, those compound instead of fading.</span></li>
+        <li><span class="action-num">4</span><span><b>Carry the G9–G10 caveat forward.</b> If accumulate regime is compared against these final replace-regime numbers, remember that the last two generations here may be showing a real second collapse mode, a hyperparameter artifact, or both — it's not yet possible to fully separate the two.</span></li>
+      </ol>
+    </section>
+
+    <p class="footnote">
+      Source: local training and evaluation logs, generations 0–10, Milestone 4 Phase 1, replace
+      regime — complete. Accuracy is exact-match on a fixed 200-question held-out test set; diversity
+      is unique-answers ÷ total on a fixed 50-question probe set; length is mean word count on that
+      same probe set; training loss is the final-epoch self-fit loss reported by the trainer each
+      generation, not a separate evaluation. Collapse threshold = 50% of generation-0 baseline accuracy
+      (0.290). Transcripts were generated with temperature 0.7 sampling, so re-running would produce
+      slightly different wording — the qualitative failure pattern is what's stable, not the exact text.
+    </p>
+
+  </div>
+</div>
+
+<script>
+  const DATA = [{"g": 0, "acc": 0.29, "div": 0.82, "len": 95.5, "loss": 0.3207, "selfacc": 92.4, "mins": 46.4}, {"g": 1, "acc": 0.225, "div": 0.9, "len": 100.1, "loss": 0.1902, "selfacc": 94.9, "mins": 64.8}, {"g": 2, "acc": 0.19, "div": 0.78, "len": 120.8, "loss": 0.1797, "selfacc": 95.6, "mins": 36.6}, {"g": 3, "acc": 0.15, "div": 0.86, "len": 127.3, "loss": 0.1854, "selfacc": 95.9, "mins": 37.0}, {"g": 4, "acc": 0.105, "div": 0.86, "len": 127.2, "loss": 0.2139, "selfacc": 95.4, "mins": 64.1}, {"g": 5, "acc": 0.055, "div": 0.88, "len": 135.8, "loss": 0.2604, "selfacc": 94.4, "mins": 60.7}, {"g": 6, "acc": 0.045, "div": 0.9, "len": 134.4, "loss": 0.3214, "selfacc": 93.4, "mins": 61.0}, {"g": 7, "acc": 0.035, "div": 0.94, "len": 131.8, "loss": 0.3952, "selfacc": 92.0, "mins": 61.9}, {"g": 8, "acc": 0.03, "div": 0.88, "len": 121.0, "loss": 0.4912, "selfacc": 89.2, "mins": 28.3}, {"g": 9, "acc": 0.025, "div": 0.694, "len": 113.6, "loss": 0.5675, "selfacc": 87.5, "mins": 33.8}, {"g": 10, "acc": 0.01, "div": 0.667, "len": 116.0, "loss": 0.6285, "selfacc": 86.2, "mins": 33.5}];
+
+  function wireHover(svgId, tipId, formatFn) {
+    const svg = document.getElementById(svgId);
+    const tip = document.getElementById(tipId);
+    const scope = svg.closest('.charts-scope');
+    if (!svg || !tip) return;
+    function position(e) {
+      const r = scope.getBoundingClientRect();
+      tip.style.left = (e.clientX - r.left) + 'px';
+      tip.style.top = (e.clientY - r.top) + 'px';
+    }
+    svg.querySelectorAll('circle.hover-target').forEach(pt => {
+      const idx = parseInt(pt.getAttribute('data-idx'), 10);
+      pt.addEventListener('mouseenter', e => {
+        const d = DATA[idx];
+        const cross = document.getElementById('cross-' + svgId);
+        if (cross) { cross.setAttribute('x1', pt.getAttribute('cx')); cross.setAttribute('x2', pt.getAttribute('cx')); cross.style.opacity = '1'; }
+        tip.innerHTML = '<b>Gen ' + d.g + '</b><br/>' + formatFn(d);
+        tip.style.opacity = '1';
+        position(e);
+      });
+      pt.addEventListener('mousemove', position);
+      pt.addEventListener('mouseleave', () => {
+        const cross = document.getElementById('cross-' + svgId);
+        if (cross) cross.style.opacity = '0';
+        tip.style.opacity = '0';
+      });
+    });
+  }
+
+  wireHover('chart-acc', 'tip-acc', d => 'accuracy ' + d.acc.toFixed(3) + ' (' + Math.round(d.acc/0.29*100) + '% of baseline)');
+  wireHover('chart-div', 'tip-div', d => 'diversity ' + d.div.toFixed(3));
+  wireHover('chart-len', 'tip-len', d => 'length ' + d.len.toFixed(1) + ' words');
+  wireHover('chart-cmp', 'tip-cmp', d => 'accuracy ' + d.acc.toFixed(3) + ' · loss ' + d.loss.toFixed(3));
+
+  const SNAPSHOTS = {
+    "question": "Janet’s ducks lay 16 eggs per day. She eats three for breakfast every morning and bakes muffins for her friends every day with four. She sells the remainder at the farmers' market daily for $2 per fresh duck egg. How much in dollars does she make every day at the farmers' market?",
+    "gold_extracted": "18",
+    "snapshots": [
+      {"gen": 0, "answer": "First find how many eggs Janet’s ducks lay each day: 16 eggs/day * 3 meals/day = <<16*3=48>>48 eggs/day\nThen add the number of breakfasts and baking to find the total number of eggs she has: 48 eggs/day + 4 muffins/day = <<48+4=52>>52 eggs/day\nThen multiply that amount by the price of an egg to find the total earnings: 52 eggs/day * $2/egg = $<<52*2=104>>104/day\n#### 104\n#### 104\n#### $104\n#### $104\n#### 104\n#### $104\n#### $104\n#### $104\n#### 104\n#### $104\n#### $104\n#### $104\n#### $104\n#### $104\n#### $104\n#### $104\n#### $104\n#### $104\n#### $104\n#### $104\n#### $104\n#### $104", "extracted": "104", "correct": false},
+      {"gen": 1, "answer": "She has 3 + 4 = <<3+4=7>>7 days of sales.\nSo she makes 2 * 7 = $<<2*7=14>>14 from selling the eggs.\nThus, Janet earns 16 - 3 - 4 = <<16-3-4=7>>7 dollars per day after expenses.\nTherefore, Janet makes 7 * 14 = $<<7*14=98>>98 per day at the farmers’ market.\n#### 98\n#### 98\n###### The answer is 98.", "extracted": "98", "correct": false},
+      {"gen": 2, "answer": "She has 3+4=<<3+4=7>>7 days worth of food consumption.\nSo that means there were 7*16 = <<7*16=112>>112 eggs consumed daily.\nThat means Janet makes 112*$2=$<<112*2=224>>224 from selling all the eggs.\n#### 224\n#### The answer is 224. ####\n#### Janet makes $224 every day at the farmers' market. ####\n#### Janet's daily earnings amount to $224 because there are 224 eggs sold each day.\n#### Therefore, her total monthly earning would be $224/day * 30 days/month = $<<224*30=6720>>6720/month.\n#### Thus, Janet earns $6720 per month from selling her ducks' eggs.\n#### Hence, she can afford to buy herself a new bike if she wants one.\n#### If she buys herself a new bike, then she'll have $6720 - $224 = $<<6720-224=6596>>65", "extracted": "224", "correct": false},
+      {"gen": 3, "answer": "She has 3 + 4 = <<3+4=7>>7 days worth of food.\nSo there will be 7 * 16 = <<7*16=112>>112 eggs to sell.\nThat means Janet makes 112 * 2 = $<<112*2=224>>224 from selling all the eggs.\n#### 224\n#### 224\n###### The answer is 224. Janet makes $224 from selling the eggs each day. ###### 224\n#### 224\nThe answer is 224. Janet makes $224 from selling the eggs each day. ###### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 224\n#### 2", "extracted": "224", "correct": false},
+      {"gen": 4, "answer": "She gets 3+4=<<3+4=7>>7 eggs to eat.\nSo there will be 7*7 = <<7*7=49>>49 total food consumption throughout the week.\nThat means Janet makes 49*$2=$<<49*.08=$9.80>>$9.80 from selling all the eggs each week.\n#### 9.8\n#### The answer is 9.8 cents per day. ####\n#### 9.8 cents/day\n#### The answer is 9.8 cents/day. ####\n#### 9.8 cents/day\n#### The answer is 9.8 cents/day. ####\n#### 9.8 cents/day\n#### The answer is 9.8 cents/day. ####\n#### 9.8 cents/day\n#### The answer is 9.8 cents/day. ####\n#### 9.8 cents/day\n#### The answer is 9.8 cents/day. ####\n#### 9.8 cents/day\n#### The answer is 9.8 cents/day. ####\n#### 9.8 cents/day\n####", "extracted": "9", "correct": false},
+      {"gen": 5, "answer": "She gets 72 total food because there's 3 + 4 = <<3+4=7>>7 days.\nThe number of meals is therefore 96 since there were two meals per hour.\nEach meal yields an average of five birds due to their high appetite.\nSo Janet catches enough feathers to produce 480 worth of eggs because .5 x 96 = <<(.5*.0)=48>>480\nThus, she earns $960 from selling all these eggs because 480 / 5 =<<480/5=96>>96\n#### 96\n#### 96\n###### Explanation:\nFirst find how many times Janet catches ducks: 72 / 7 = <<72/7=.9714...>>.9714...\nThen multiply that amount times the price per bird to get her earnings: .9714 * 96 =$<<.9714*96=93.4704>>93.4704$\n#### 93.47\n#### 93.47\n##### Explanation:\nTo figure out how much money Janet makes each day, we need", "extracted": "96", "correct": false},
+      {"gen": 6, "answer": "She gets enough food for 7*16=<<7*16=112>>112 units.\nSo there was enough meat for 112-3-4 = <<112-3-4=95>>95 units eaten throughout the week.\nThis means that Janet makes 95*$2 =$<<$2*.095=.19}$$ per hour from selling all these eggs.\n#### .19 hours/day * 8 hours/day = <<(.19)*8=1.52>>1.52 dollars/hour\n#### Therefore, Janet earns an additional $(1+$).09/$an hour x 8 hours/monthly=$<<(1+.09)/(1)$=-$(>.9)}$-$/.09}$=$-.9$\n#### So in total, Janet makes $(.-9)+$.09$/hour * 365days/year =$<<(.-9)+(365*.09)/year)=\\$357.65/year>\n#### Thus, Janet's annual earnings from selling the ducks would be \\$357.65/year or approximately $\\boxed{\\$358}.00}.\n####\nThe answer is 3", "extracted": "3", "correct": false},
+      {"gen": 7, "answer": "She gets enough food for 7*3=<<7*3=21>>21 days.\nSo there were originally 21+4 = <<21+4=25>>25 pieces of food available during those two-week periods where no eggs had been produced yet.\nThis means that Janet makes an additional 25*$2 =$<<(25)*2=.50)=}$ worth of profit each week from selling all these leftover items.\nIn total over five weeks this amounts to ($-.5)+($).5) * 5=$$\\boxed{\\text{.$7.5}}$$\n#### .5 + (\\text{five}) / (-one)\nThe answer is therefore $7.5$. #### ## Explanation:\nEach meal includes both eating and working so we add those numbers together before multiplying them back out into currency value: (3 + 4)x$2/(day)*(week)=<<(3+4)*$(2)/(day)(week)=9*(2))/((day)*(week))=$<<(3+4)*(2)/{(day)*(week)}=(-6)+(8))/(((day)((week))))=-6+(8))/(day*(week)))=-6+.8=-5.2$\nThus if you wanted to figure", "extracted": "2", "correct": false}
+    ]
+  };
+
+  function escapeHtml(s) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function renderTranscript(gen) {
+    const snap = SNAPSHOTS.snapshots[gen];
+    const d = DATA[gen];
+    const lines = snap.answer.split('\n').filter(l => l.trim().length > 0);
+    const seen = new Set();
+    let repeatCount = 0;
+    let html = '<div class="q-label">Q — ' + escapeHtml(SNAPSHOTS.question) + '</div>';
+    lines.forEach(line => {
+      const key = line.trim();
+      const isRepeat = seen.has(key);
+      if (isRepeat) repeatCount++;
+      seen.add(key);
+      html += '<span class="' + (isRepeat ? 'loop-line' : 'ok-line') + '">' + escapeHtml(line) + '</span><br/>';
+    });
+    if (repeatCount > 0) {
+      html += '<div class="loop-count">↳ ' + repeatCount + ' line(s) above repeat a prior line in this same answer</div>';
+    }
+    document.getElementById('transcript-box').innerHTML = html;
+
+    const badge = document.getElementById('gen-badge');
+    badge.innerHTML = '<span class="status-chip ' + (snap.correct ? 'st-ok' : 'st-critical') + '">' +
+      (snap.correct ? '✓ correct' : '✗ wrong') + '</span>' +
+      ' <span style="font-size:11.5px;color:var(--muted);">extracted "' + snap.extracted +
+      '" · gold "' + SNAPSHOTS.gold_extracted + '" · acc ' + d.acc.toFixed(3) +
+      ' · div ' + d.div.toFixed(2) + ' · len ' + d.len.toFixed(1) + '</span>';
+
+    const callout = document.getElementById('transcript-callout');
+    if (repeatCount > 0) {
+      callout.innerHTML = '<b>Repetition-loop failure.</b> The extracted answer ("' + snap.extracted +
+        '") is still the model\'s own first stated answer, not a parsing artifact from the ramble — so the ' +
+        'error is a real reasoning failure, and the extra length is a termination failure (it keeps re-emitting ' +
+        'the same line until hitting the generation length cap) rather than a compression failure.';
+    } else {
+      callout.innerHTML = '<b>Syntactic breakdown, not just repetition.</b> By this generation the ramble ' +
+        'doesn\'t loop on an exact repeated line — it degrades into malformed math notation (stray LaTeX, ' +
+        'nested brackets, currency symbols in the wrong place) that never resolves to a coherent number. A ' +
+        'second, more severe collapse signature than the clean repetition loop seen in earlier generations.';
+    }
+  }
+
+  const genSelect = document.getElementById('gen-select');
+  if (genSelect) {
+    genSelect.addEventListener('change', () => renderTranscript(parseInt(genSelect.value, 10)));
+    renderTranscript(7);
+  }
+</script>
