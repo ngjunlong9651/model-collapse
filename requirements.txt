@@ -1,0 +1,18 @@
+# Model Collapse project - Python deps for a Linux CUDA cloud box.
+# torch is installed separately (needs the cu121 wheel index, not plain PyPI)
+# -- see setup_cloud.sh. These are the exact versions that trained Gen 0-6 of
+# the accumulate regime cleanly on 2026-09-12; pinned for reproducibility so
+# training dynamics stay comparable across generations.
+transformers==4.57.6
+peft==0.20.0
+trl==0.16.1
+accelerate==1.15.0
+datasets==5.0.1
+
+# wandb/protobuf bumped 2026-09-22 (cloud onboarding): 0.17.0 imports
+# np.float_, removed in NumPy 2.0, which the unpinned numpy here resolves to.
+# wandb is disabled at runtime (WANDB_MODE=disabled, set before import in
+# loop.py) so its version has no effect on training reproducibility, unlike
+# the pins above -- safe to move independently of them.
+wandb==0.30.0
+protobuf==7.36.2
