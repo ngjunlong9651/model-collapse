@@ -379,3 +379,59 @@ costing ~15% slower steps but not escalating further).
   requires an internet connection and claude.ai login to view; this markdown
   file is the offline-readable equivalent, current as of both regimes'
   completion.
+
+---
+
+# Phase 2 progress (in progress)
+
+Phase 2 crosses five buffer policies with four admission filters under
+matched compute (a fixed 936 optimisation steps per generation). Code:
+`phase2.py` (runner, resumable), `buffer.py`, `filters.py`, tests in `tests/`.
+Metrics: `phase2_results/<condition>_seed42/metrics.jsonl` (adapters and
+persisted synthetic sets are gitignored).
+
+Protocol changes from Phase 1 (see the paper's "Deviations and Amendments"):
+fixed steps instead of fixed epochs, 500 test questions instead of 200,
+filter admission counts calibrated to the verifier's count each generation,
+reservoir budget 22,419 (3 x 7,473), and G0 trained once per seed and shared.
+Phase 1 and Phase 2 numbers are not directly comparable.
+
+## Completed: `replace_none` (seed 42, 10 generations)
+
+G0 accuracy 0.284, collapse threshold 0.142. Crosses the threshold at **G4**
+(0.136), the same generation as Phase 1, and ends at 0.014 at G10.
+
+| Gen | Accuracy | Diversity | Length | Train loss |
+|-----|----------|-----------|--------|------------|
+| G0  | 0.284 | 0.82 | 50.9 | 0.318 |
+| G1  | 0.260 | 0.78 | 53.9 | 0.245 |
+| G2  | 0.214 | 0.88 | 54.6 | 0.223 |
+| G3  | 0.158 | 0.82 | 58.0 | 0.222 |
+| G4  | 0.136 | 0.82 | 58.1 | 0.234 |
+| G5  | 0.098 | 0.88 | 64.8 | 0.260 |
+| G6  | 0.062 | 0.84 | 70.0 | 0.302 |
+| G7  | 0.028 | 0.82 | 69.8 | 0.352 |
+| G8  | 0.020 | 0.72 | 73.7 | 0.413 |
+| G9  | 0.016 | 0.71 | 61.3 | 0.470 |
+| G10 | 0.014 | 0.63 | 61.6 | 0.523 |
+
+Same qualitative picture as Phase 1: monotone accuracy decline, U-shaped
+training loss (minimum at G2 to G3), diversity holding until the last three
+generations, rising response length. One difference: Phase 2 G0 answers are
+about 51 words versus 95.5 in Phase 1 (different software environment, not
+verified as the cause).
+
+## Timing (RTX 4090)
+
+About 15 minutes of training and 28 minutes of sampling and evaluation per
+generation (about 43 minutes in total) with 64 questions per generation
+batch. Sampling dominated, so later conditions use 512 sequences per batch.
+
+## Status
+
+- `accumulate_all_none`: interrupted during G1 when compute credit ran out;
+  nothing usable yet.
+- Running next (reprioritised to reach a filter result first):
+  `sliding_window_w3_none`, `sliding_window_w3_verifier`,
+  `real_anchor_w3_none`.
+- Not started: the remaining filter and buffer combinations, further seeds.

@@ -12,3 +12,9 @@ results/
 *_pid.txt
 resume_pid.txt
 resume_proc.xml
+
+# Phase 2 results: keep the small metrics/state files, ignore adapters and
+# persisted synthetic datasets (hundreds of MB, regenerable from the code).
+phase2_results/**/gen_*/
+phase2_results/pilot*.log
+phase2_results/*.log

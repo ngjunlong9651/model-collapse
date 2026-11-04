@@ -1,3 +1,4 @@
+from __future__ import annotations
 from datasets import load_dataset
 import re
 

@@ -1,0 +1,109 @@
+% =====================================================================
+% DRAFT ADDITIONS FOR paper.tex (review before pasting)
+% All numbers come from report.md (seed 42, Phase 1, G0 to G10).
+% Lines marked % VERIFY rely on details reconstructed from the run
+% history; confirm them against the logs on the Windows machine.
+% =====================================================================
+
+
+% ---------------------------------------------------------------------
+% (A) Paste at the end of Section 4 (Methodology), after 4.6 Metrics.
+% ---------------------------------------------------------------------
+
+\subsection{Collapse Criterion}
+We say a run has \textit{collapsed} at the first generation whose task accuracy falls below 50\% of that run's generation-0 accuracy. The number of generations until this happens, generations-to-collapse (GTC), is our primary summary statistic; a run that never crosses the threshold is recorded as censored at the final generation.
+
+\subsection{Deviations from the Pre-Registered Protocol}
+The results reported in this paper cover only Phase 1 of the pre-registered design: the two anchor conditions (Replace and Accumulate-All, both unfiltered), run for 10 recursive generations (G0 to G10) with a single seed (42). The bounded buffer policies, admission filters, additional seeds and generations 11 to 15 have not yet been run. We also report the following deviations, all of which arose from hardware constraints during the Phase 1 runs.
+
+\begin{itemize}
+    \item \textbf{Training steps were not matched across regimes.} Every generation was trained for 2 epochs over its training set. Replace trains on a fixed 7,473 examples per generation, whereas the Accumulate-All training set grows by 7,473 examples per generation (82,203 examples by G10), so Accumulate-All receives proportionally more optimisation steps. Compute is therefore not matched between the two regimes, which favours Accumulate-All.
+    \item \textbf{Per-device batch size and gradient accumulation changed during the runs.} The effective batch size was held at 16 throughout, but the split between per-device batch size and gradient accumulation steps was changed to stay within GPU memory: Replace used $4 \times 4$ up to G8 and $2 \times 8$ for G9 and G10; Accumulate-All used $2 \times 8$, then $1 \times 16$, then $4 \times 4$ from G7 onward. % VERIFY: generation at which Accumulate-All moved from 2x8 to 1x16
+    \item \textbf{Gradient checkpointing} was enabled from Replace G8 onward to avoid out-of-memory errors. % VERIFY: which Accumulate-All generations used it
+    \item \textbf{Hardware changed.} All Replace generations and Accumulate-All G0 to G6 ran on a single NVIDIA RTX 3070 (8\,GB); Accumulate-All G7 to G10 ran on a single NVIDIA RTX 4090 (24\,GB). Code, library versions and data were unchanged by this move.
+    \item \textbf{Library versions.} The software environment was rebuilt before Accumulate-All G6 (transformers 4.57.6, peft 0.20.0, trl 0.16.1, accelerate 1.15.0). % VERIFY: versions used before the rebuild
+    \item \textbf{Accumulate-All G0 accuracy was not recorded.} The G0 adapter is trained on the same real data under the same configuration in both regimes, so we use the Replace G0 accuracy (0.290) as the baseline for both. % Or: re-evaluate runs/phase1_accumulate/gen_0 and replace this item.
+\end{itemize}
+
+We additionally clarify three measurement details. The 200 evaluation questions are the first 200 items of the GSM8K test split. Each is answered with a single sampled response (temperature 0.7, top-p 0.9, max 256 new tokens), so reported accuracy is itself stochastic. The final answer is extracted with the regular expression \texttt{\#\#\#\# *(-?[0-9][0-9,]*)}; if no delimiter is present, the last number in the response is used, and responses containing no number are scored incorrect. Response length is measured in whitespace-delimited words, not tokens, and the 50 diversity probe questions are the first 50 items of the GSM8K training split.
+
+
+% ---------------------------------------------------------------------
+% (B) Replace the empty \section{Results} with this.
+% ---------------------------------------------------------------------
+
+\section{Results}
+
+\subsection{Both Regimes Collapse; Accumulation Delays It}
+Table~\ref{tab:accuracy} reports task accuracy for both anchor regimes. The G0 model, fine-tuned on real data only, reaches 0.290 accuracy, giving a collapse threshold of 0.145.
+
+\begin{table}[h]
+    \centering
+    \begin{tabular}{c|cc|cc}
+        \hline
+         & \multicolumn{2}{c|}{Replace} & \multicolumn{2}{c}{Accumulate-All} \\
+        Gen & Accuracy & \% of G0 & Accuracy & \% of G0 \\
+        \hline
+        0  & 0.290 & 100 & 0.290$^\dagger$ & 100 \\
+        1  & 0.225 & 78  & 0.235 & 81 \\
+        2  & 0.190 & 66  & 0.230 & 79 \\
+        3  & 0.150 & 52  & 0.215 & 74 \\
+        4  & \textbf{0.105} & \textbf{36} & 0.160 & 55 \\
+        5  & 0.055 & 19  & 0.125 & 43 \\
+        6  & 0.045 & 16  & 0.135 & 47 \\
+        7  & 0.035 & 12  & \textbf{0.090} & \textbf{31} \\
+        8  & 0.030 & 10  & 0.095 & 33 \\
+        9  & 0.025 & 9   & 0.060 & 21 \\
+        10 & 0.010 & 3   & 0.100 & 34 \\
+        \hline
+    \end{tabular}
+    \caption{GSM8K accuracy on 200 held-out test questions (seed 42). Bold marks the first generation below the collapse threshold (50\% of G0). $^\dagger$Replace G0 value; see Section~4.8.}
+    \label{tab:accuracy}
+\end{table}
+
+Replace declines at every generation without exception and crosses the collapse threshold at G4, reaching 0.010 (3\% of baseline) by G10. Accumulate-All declines more slowly and crosses the threshold at G7, three generations later. At every generation from G1 onward, Accumulate-All is more accurate than Replace, and the gap widens through the middle of the run (0.125 vs.\ 0.055 at G5; 0.135 vs.\ 0.045 at G6).
+
+However, Accumulate-All does not remain bounded. Its accuracy falls to between 0.060 and 0.100 over G7 to G10, well below the collapse threshold. Its trajectory is also non-monotonic in the late generations (for example, +0.040 from G9 to G10), but with 200 questions the standard error of a single accuracy estimate is roughly 0.02 at these levels, so we do not interpret individual increases as recovery. In our fine-tuning setting, therefore, accumulating all real and synthetic data delays collapse but does not prevent it, in contrast to the bounded test error reported by Gerstgrasser et al.\ (2024) for training from scratch.
+
+\subsection{Training Loss Is a Misleading Signal}
+Under Replace, the final training loss on each generation's own synthetic data follows a U-shape. It falls from 0.321 at G0 to a minimum of 0.180 at G2, with token-level accuracy on the training data above 95\% at G2 and G3, then rises in every subsequent generation to 0.629 at G10. The checkpoints with the lowest training loss (G2 and G3, at 66\% and 52\% of baseline accuracy) are therefore already close to the collapse threshold. Under Accumulate-All, whose training set always contains the real data, training loss stays comparatively flat (0.200 to 0.281 across G1 to G10). A practitioner monitoring only training loss on self-generated data would select exactly the checkpoints at which task competence is falling fastest.
+
+\subsection{Collapse Lengthens Responses Rather Than Shortening Them}
+Contrary to the expectation stated in Section~4.6 that collapsing models produce shorter output, mean response length on the probe set increased in both regimes. Under Replace it rose from 95.5 words at G0 to a peak of 135.8 at G5, before falling back to 116.0 by G10. Under Accumulate-All it rose from 99.8 words at G1 to a peak of 151.4 at G8.
+
+Inspection of the generated responses shows why. From the middle generations onward, Replace models state an answer and then fail to terminate, repeating the same line verbatim until the 256-token limit is reached. By G6 and G7, outputs degrade further into malformed mathematical notation (unbalanced brackets, stray LaTeX and misplaced currency symbols) that never resolves to a well-formed number. Table~\ref{tab:transcripts} shows this progression on a single held-out question. Increasing length is therefore a symptom of a termination failure, not of richer reasoning.
+
+\begin{table}[h]
+    \centering
+    \small
+    \begin{tabular}{c|p{0.72\linewidth}}
+        \hline
+        Gen & Response (Replace, test question 1; gold answer 18) \\
+        \hline
+        0 & Coherent multi-step solution with an arithmetic error; final answer 104. \\
+        4 & Short incorrect solution ending in ``\#\#\#\# 9.8'', then ``The answer is 9.8 cents per day.'' repeated verbatim more than ten times until the token limit. \\
+        7 & Malformed expressions such as \verb|$$\boxed{\text{.$7.5}}$$| and nested \verb|<<...>>| calculator annotations that never resolve; extracted answer 2. \\
+        \hline
+    \end{tabular}
+    \caption{Qualitative progression of Replace outputs on the first GSM8K test question.}
+    \label{tab:transcripts}
+\end{table}
+
+\subsection{Diversity Falls Only Late}
+Output diversity did not track accuracy. Under Replace, diversity stayed at or above its G0 level (0.82) at every generation from G1 to G8 except G2 (0.78), peaking at 0.94 at G7 while accuracy was 0.035. In other words, the collapsing model was wrong in varied ways rather than converging on a small set of answers. Diversity dropped only at the end of the run, to 0.694 at G9 and 0.667 at G10. Accumulate-All shows a similar pattern: diversity stayed between 0.80 and 0.86 through G9 and fell to 0.735 at G10. In both regimes this late fall coincides with a change in the training configuration (Section~4.8), so we cannot yet distinguish a genuine second phase of collapse, in which accuracy and diversity fall together, from a training-dynamics artefact.
+
+
+% ---------------------------------------------------------------------
+% (C) Paste into \section{Discussion}.
+% ---------------------------------------------------------------------
+
+\subsection{Limitations}
+\begin{itemize}
+    \item \textbf{Single seed.} All results come from one seed, so we cannot report variance across runs, and the generation at which each regime crosses the collapse threshold should be treated as approximate.
+    \item \textbf{Evaluation noise.} Accuracy is measured on 200 questions with one sampled response each. The standard error is approximately 0.03 at the G0 accuracy of 0.29 and 0.02 at an accuracy of 0.10, which is comparable to many single-generation changes we observe.
+    \item \textbf{Unmatched compute.} Because each generation trains for a fixed number of epochs, Accumulate-All receives increasingly more optimisation steps than Replace. Part of its advantage may reflect compute rather than retention.
+    \item \textbf{Answer extraction.} The last-number fallback assigns an answer to truncated or malformed responses, which may slightly inflate late-generation accuracy, and decimal answers are truncated to their integer part.
+    \item \textbf{Configuration changes.} Batch configuration, gradient checkpointing, hardware and software versions changed during the runs (Section~4.8), and these changes coincide with the late-run drop in diversity.
+    \item \textbf{Scope.} We study one small model (0.5B parameters), one task (GSM8K), LoRA fine-tuning rather than full fine-tuning or pretraining, and 10 generations. The results may not transfer to larger models, open-ended generation tasks, or pretraining-scale recursion.
+    \item \textbf{Diversity metric.} Our diversity measure counts unique final answers across 50 different questions. It is high for a model that answers randomly as well as for one that answers correctly, so it is only a weak indicator of mode collapse.
+\end{itemize}
