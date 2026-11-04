@@ -1,0 +1,307 @@
+\documentclass{article}
+\usepackage{graphicx} % Required for inserting images
+\usepackage{subscript}
+\usepackage{natbib}
+
+\title{Do Better Filters Beat Bigger Buffers? Practical Model Collapse Mitigation in Recursive LLM Fine-Tuning}
+\author{Jun Long Ng}
+\date{November 2026 (draft)}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Models trained recursively on their own output are known to degrade, but real training pipelines can neither retain all past data nor ignore the quality of what they admit. We study recursive LoRA fine-tuning of Qwen2.5-0.5B-Instruct on GSM8K and cross five buffer retention policies with four admission filters of increasing strength, with compute matched across conditions. In a completed first phase (the two published anchor regimes, one seed, ten recursive generations), we find that accumulating all data delays collapse by three generations but does not prevent it, that training loss on self-generated data is a misleading health signal, and that collapse lengthens rather than shortens responses. \textbf{[FILL IN AFTER PHASE 2: one sentence on the buffer $\times$ filter result.]}
+\end{abstract}
+
+\section{Introduction}
+The training data for the next generation of LLMs (Large Language Models) will contain a growing share of text written by earlier generations of LLMs. As these models become ubiquitous tools for text production, it is plausible that an increasing fraction of web-scraped corpora is AI-generated, although how large that fraction already is remains an open measurement question.
+
+The question of what happens when models train recursively on their own output is therefore realistic. The term ``model collapse'' refers to the degenerative process in which generative models lose quality and diversity when trained recursively on synthetic data produced by previous generations of models \citep{shumailov2024}.
+
+\citet{shumailov2024} characterised model collapse through three compounding error sources: statistical approximation (sampling) error, functional expressivity (approximation) error, and functional approximation (learning) error, and demonstrated the effect in language models, variational autoencoders and Gaussian mixture models.
+
+The mechanism is intuitive: a sample of data generated from a prior model under-represents low-probability outputs by chance, the next model learns from that impoverished sample, and the loss of low-probability data is inherited and compounded across generations until the tail of the distribution disappears and the model's output narrows towards a point estimate.
+
+Two regimes have been contrasted. In the \textit{replace} regime, each generation's synthetic data overwrites the previous one, and \citet{gerstgrasser2024} show that in their settings test error grows without bound. In the \textit{accumulate-all} regime, all real and synthetic data are kept for training, and the same work reports that test error remains bounded.
+
+However, real training pipelines operate under finite storage and compute budgets that impose a ceiling on data retention. No production system can accumulate synthetic and real data indefinitely, so the practical regime is bounded. This raises an open empirical question: under a fixed retention budget, can selective admission (filtering which synthetic samples enter the training set) compensate for the inability to retain everything?
+
+This work studies recursive fine-tuning under a bounded retention budget and asks: does improving the quality of what you admit (filtering) substitute for the quantity of data retained for training? If a cheap admission filter lets a small buffer match the stability of a ``keep-all'' regime, the practical implication is direct: data storage and memory costs can be reduced without sacrificing training stability. Conversely, if filtering and retention fix fundamentally different failure modes and cannot substitute for one another, that also constrains how LLM training should allocate resources. Both outcomes are informative. We state our hypotheses before running the experimental grid, which addresses the concern that empirical model collapse results are sensitive to undisclosed design choices \citep{schaeffer2025}.
+
+\paragraph{Status of the study.} The study has two phases. Phase 1, the two anchor regimes (Replace and Accumulate-All, both unfiltered), is complete and reported in Section~\ref{sec:phase1results}. Phase 2, the full buffer $\times$ filter grid with compute matched across conditions, is specified in Section~\ref{sec:method}. It is in progress: the Replace condition has been re-run under the matched protocol (Section~\ref{sec:phase2results}) and the remaining conditions are \textbf{[TO BE ADDED]}. We state clearly throughout which claims rest on which phase.
+
+Our paper makes the following contributions:
+\begin{itemize}
+    \item We specify a unified two-dimensional experimental framework crossing five buffer retention policies with four admission filter criteria for LLM fine-tuning, evaluated on GSM8K using Qwen2.5-0.5B-Instruct with LoRA, with the number of optimisation steps held fixed across all conditions.
+    \item In Phase 1, we find that under recursive LoRA fine-tuning, accumulating all data delays collapse (from generation 4 to generation 7) but does not prevent it. This differs from the bounded test error reported by \citet{gerstgrasser2024} in their settings, and we discuss candidate explanations and the limits of a single-seed result.
+    \item We show that training loss on self-generated data is a misleading indicator of capability, and that collapse in this setting lengthens responses through a termination failure, contrary to the expectation that collapsing models produce shorter output.
+    \item \textbf{[FILL IN AFTER PHASE 2]} We show that [key finding on buffer $\times$ filter interaction, e.g.\ ``filtering significantly slows collapse under small buffer budgets, but does not fully substitute for retention above a critical budget threshold''].
+    \item \textbf{[FILL IN AFTER PHASE 2]} We show that [key finding on filter type, e.g.\ ``verifier-based admission filtering outperforms self-consistency and perplexity filters across all buffer conditions, with the gap widening as buffer size decreases''].
+    \item We report three collapse metrics (task accuracy, output diversity and response length), mapped to the taxonomy of \citet{schaeffer2025}, making our results comparable to prior work regardless of which definition of collapse a reader adopts.
+\end{itemize}
+
+\section{Related Work}
+\subsection{Model Collapse in Recursive Training}
+
+\citet{shumailov2024} first characterised the term ``model collapse'', demonstrating that models trained recursively on their own generated output degrade, in Large Language Models as well as in Gaussian Mixture Models and Variational Autoencoders (VAEs). They decompose the source of degradation into statistical approximation error, functional expressivity error and functional approximation error. The tails of the data distribution disappear first as recursive training proceeds, and successive generations eventually converge towards a low-variance point estimate. They show that this process occurs even under idealised conditions with no function approximation error, implicating finite sampling itself as an unavoidable source of information loss.
+
+\citet{gerstgrasser2024} distinguish two regimes: \textit{replacing} real data with synthetic data after each generation, versus \textit{accumulating} synthetic data alongside all previously seen real data. They report that under accumulation, test error remains bounded independent of the number of generations, whereas replacement causes unbounded degradation, which they demonstrate with TinyStories transformers, VAEs and diffusion models. They also remark that a fixed-size buffer fully replaced with synthetic data after each generation still diverges, albeit only logarithmically in the number of generations. % VERIFY: exact wording and location of this remark in Gerstgrasser et al.
+This remark is the direct predecessor to our research. It identifies that bounded, non-growing buffers occupy a regime distinct from either of the two main conditions, but does not characterise that regime further.
+
+\citet{dohmatob2024} provide a theoretical treatment of strong model collapse, showing that even a small proportion of synthetic data in the training mixture can cause performance degradation that does not disappear by simply enlarging the training set. % VERIFY: their claims about model scale; do not state that the effect is independent of scale.
+\citet{schaeffer2025} catalogue the definitions of model collapse used across the literature, finding several distinct and sometimes conflicting formulations, and argue that much of the alarm around model collapse stems from experimental designs that assume strict replacement rather than the accumulation more typical of practice.
+
+\subsection{Data Quality Filtering in Synthetic Training}
+Another line of work asks whether selectively filtering synthetic data, rather than only bounding how much is kept, can mitigate collapse. \citet{feng2024} find that naively scaling up training data with unverified synthetic data still causes degradation, whereas adding a verification step that admits only synthetic samples passing a correctness check allows the model to keep improving as synthetic data scales. \citet{ferbach2024} study self-consuming generative models under curation and show that when synthetic samples are selected by a preference or quality signal rather than admitted indiscriminately, the resulting model can avoid collapse under certain conditions and even exceed the quality of the original data distribution.
+
+Both works establish that certain forms of filtering help, but each evaluates a single filtering mechanism in isolation, on generative domains other than LLM fine-tuning in particular, and neither varies filter strength against a realistic retention budget. To our knowledge, no existing work systematically compares filter criteria of different strength against buffer policies of different size within the same experimental frame. That gap is where we position our work.
+
+\subsection{Self-Improvement and Rejection Sampling Fine-Tuning}
+Our recursive loop is structurally close to a distinct literature on self-improvement through rejection sampling. \citet{zelikman2022} introduced STaR, in which a model generates rationales for training questions, retains only those leading to correct answers, and fine-tunes on the retained set, iterating to bootstrap reasoning ability without additional human-labelled rationales. \citet{yuan2023} extend this idea to mathematical reasoning, generating multiple candidate solutions per problem and fine-tuning on those that reach the correct answer. \citet{gulcehre2023} formalise a similar grow-and-improve loop with explicit filtering steps between generation and training.
+
+\subsection{Utility-Grounded Data Selection}
+Determining which candidate a filter should retain is itself a problem studied outside the model-collapse literature. \citet{zheng2023} established the use of a language model to score the quality of another model's output (LLM-as-a-judge), which has become a standard tool for both evaluation and, increasingly, data selection.
+
+Closer to our framing, \citet{ng2026} addressed the problem of selecting passages for Retrieval Augmented Generation (RAG). They found that passages similar in topic to a question are not always the ones that help answer it, a dissonance termed the similarity-utility gap. Their system splits retrieval into two steps: first cast a wide net for candidate passages, then rank them by relevance, evidentiary support and utility.
+
+Our pipeline has an analogous structure. Each generation, the model produces a wide net of candidate synthetic samples. The admission filter then plays the ranking role and decides which candidates are admitted, and the buffer policy decides how long admitted data is retained across generations. The finding from that literature carries over directly: a candidate's surface plausibility is a poor stand-in for its real usefulness, just as a synthetic sample's fluency is a poor stand-in for its correctness.
+
+\section{Background}
+
+\subsection{Formal Setup: Recursive Fine-Tuning}
+We formalise the recursive loop introduced in Section 1. Let $\theta_0$ denote a base LLM obtained by supervised fine-tuning a pretrained model on the original real dataset $D_0$. At each subsequent generation $t \geq 1$, the current model $\theta_{t-1}$ produces candidate synthetic data
+
+\begin{equation}
+    S_t = \{(q, \theta_{t-1}(q)) : q \in Q\}
+\end{equation}
+
+\noindent where $Q$ is the fixed set of training questions and $\theta_{t-1}(q)$ denotes a sampled response to $q$ (several samples per question for some filters). An \textit{admission filter} $\phi$ selects the admitted set $A_t = \phi(S_t)$. A \textit{buffer policy} $\pi$ then determines the training set at generation $t$ as a function of all the data seen so far:
+
+\begin{equation}
+    D_t = \pi(D_0, A_1, \ldots, A_t)
+\end{equation}
+
+In other words, the training set at generation $t$ is whatever the function $\pi$ says to keep, given the full history of real data and admitted synthetic data. A fresh LoRA adapter is then trained on $D_t$ to give $\theta_t$.
+
+The five buffer policies in Section~\ref{sec:method} are five different versions of $\pi$:
+\begin{itemize}
+    \item Replace sets $D_t = A_t$ (only this round's admitted data, nothing else).
+    \item Accumulate-All sets $D_t = D_0 \cup A_1 \cup \cdots \cup A_t$ (everything ever seen, real and synthetic).
+    \item The three bounded policies (Sliding Window, Real Anchor + Window, and Reservoir) sit between those two extremes.
+\end{itemize}
+
+This is a fine-tuning loop, not a pre-training loop. The original recursive-training experiments of \citet{shumailov2024} include training language models at pretraining scale, whereas we start from an already pre-trained model and recursively fine-tune it. Because $\theta_0$ is already competent at the task, any decline in later generations is attributable to training on the model's own output rather than to under-training.
+
+\section{Methodology}
+\label{sec:method}
+We study recursive fine-tuning collapse under bounded data retention by crossing two independent axes: buffer retention policies (what data is retained across generations) and admission filters (which synthetic data is permitted to enter the buffer). Within each generation the order is fixed: the model generates candidates, the filter admits a subset, the buffer policy forms the training set from the admitted data, and a fresh adapter is trained.
+
+\subsection{Task and Dataset}
+We use GSM8K \citep{cobbe2021}, a dataset of 7,473 training and 1,319 test math word problems requiring multi-step arithmetic reasoning. We chose GSM8K for several reasons. First, answers are numerically verifiable: the dataset marks the final integer answer with a standard delimiter, enabling exact-match evaluation via a regular expression without a judge model. Second, this makes ground-truth admission filters principled: a filter that admits only samples with correct final answers can be implemented without ambiguity. Lastly, GSM8K connects naturally to the self-improvement literature, which provides a well-understood context for the recursive loop we study.
+
+The test set is held out in its entirety and is never used for training at any generation. Accuracy is evaluated on a fixed prefix of the GSM8K test split (the first 200 questions in Phase 1 and the first 500 in Phase 2), held fixed across all conditions and generations within a phase.
+
+\subsection{Model and Fine-Tuning Setup}
+We use Qwen2.5-0.5B-Instruct \citep{qwen2024} as the base model. It has non-trivial baseline GSM8K accuracy, is compatible with parameter-efficient fine-tuning, and is small enough to run the full experiment grid on a single GPU.
+
+For fine-tuning, we use LoRA \citep{hu2021} with rank 16, alpha 32 and dropout 0.05, applied to the query, key, value and output projections of attention and the gate, up and down projections of the MLP, with all other parameters frozen. At each generation the adapter is re-initialised from scratch, so the training signal at each step derives solely from that generation's dataset and not from the previous adapter's weights.
+
+Training uses an effective batch size of 16, a learning rate of $2\times10^{-4}$ with a cosine schedule and 5\% warmup, a maximum sequence length of 512 tokens, bfloat16 precision, and a fixed random seed per run.
+
+\paragraph{Training length.} The two phases differ here, and the difference matters for interpretation. In Phase 1, every generation was trained for 2 epochs over its training set. Replace trains on a fixed 7,473 examples per generation, while the Accumulate-All training set grows by 7,473 examples per generation, so Accumulate-All receives proportionally more optimisation steps (11 times as many by G10). Compute was therefore not matched between the two Phase 1 regimes, which favours Accumulate-All. In Phase 2, every generation of every condition is trained for exactly 936 optimisation steps, which equals 2 epochs over 7,473 examples at batch size 16 (Replace's Phase 1 budget). When the training set is larger than the 936-step budget covers, each step draws from a shuffled pass over it; when it is smaller, the model sees the data for multiple epochs.
+
+\begin{figure}
+    \centering
+    \IfFileExists{recursive_training_loop.png}{\includegraphics[width=0.75\linewidth]{recursive_training_loop.png}}{\fbox{\parbox{0.6\linewidth}{\centering [Figure 1 placeholder: add recursive\_training\_loop.png]}}}
+    \caption{Training loop with admission filter and buffer policy.}
+    \label{fig:method}
+\end{figure}
+
+Synthetic data and evaluation responses are sampled with temperature 0.7, top-p 0.9 and up to 256 new tokens. Evaluation uses sampling rather than greedy decoding, so measured accuracy is stochastic even for a fixed adapter.
+
+\subsection{Buffer Retention Policies}
+\label{sec:buffers}
+Five policies govern the training data at generation $t$, given the real dataset $D_0$ and the admitted synthetic data from each prior generation:
+
+\begin{itemize}
+    \item \textbf{Replace:} Training uses only the current generation's admitted data; all prior data is discarded. This is the collapse pole.
+    \item \textbf{Sliding Window ($W$):} Training uses only the last $W$ generations of admitted data, with no real anchor retained after generation 0. This isolates the effect of a bounded, recency-based buffer with no real data.
+    \item \textbf{Real Anchor + Window ($W$):} The real data $D_0$ is always kept in full, together with the sliding window of admitted data. Compared with Sliding Window at the same $W$, this adds the real anchor, so the comparison varies both the presence of real data and the training set size (by $|D_0| = 7{,}473$ examples); compute is matched by the fixed step budget.
+    \item \textbf{Reservoir:} A fixed-budget uniform reservoir sample is maintained over all admitted data seen so far, with $D_0$ always retained in full. The budget is set to $W \times 7{,}473 = 22{,}419$ examples, the capacity of the $W=3$ window when unfiltered, so that Reservoir and Real Anchor + Window differ in retention mechanism (uniform over all history versus recency) rather than in capacity. Reservoir should be compared with Real Anchor + Window, not with Sliding Window, because both keep $D_0$.
+    \item \textbf{Accumulate-All:} Every generation's data, real and admitted synthetic, is retained indefinitely. This is the stable pole.
+\end{itemize}
+
+Replace and Accumulate-All serve as published anchor conditions for comparison to prior research. Sliding Window, Real Anchor + Window and Reservoir are the novel contribution, evaluated at $W = 3$.
+
+\subsection{Admission Filter Policies}
+\label{sec:filters}
+Four filter policies determine which synthetic samples are admitted, forming a hierarchy from weakest to strongest quality signal.
+
+\begin{itemize}
+    \item \textbf{None:} All generated samples are admitted. This is the baseline used in most prior work.
+    \item \textbf{Perplexity:} The samples to which the generating model assigned the lowest perplexity (mean per-token negative log-likelihood of the answer, conditioned on the question) are admitted. This captures surface fluency only, not correctness.
+    \item \textbf{Self-Consistency:} For each question, 5 candidate answers are sampled. Questions whose most common extracted answer is a unique plurality are ranked by the number of votes for it, and one agreeing sample is admitted from each of the most-agreed questions. Ties for the top answer admit nothing for that question. This measures agreement without requiring ground truth.
+    \item \textbf{Verifier:} A sample is admitted only if its extracted answer matches the gold answer. This is the strongest possible quality signal, and is available only because GSM8K answers are checkable.
+\end{itemize}
+
+\paragraph{Calibrating admission counts.} The verifier's admission count equals the number of correct samples the model produces, which falls as the model degrades, and cannot be tuned. To keep differences between filters from reflecting only how much data each admits, at every generation the Perplexity and Self-Consistency filters admit exactly as many samples as the verifier would have admitted on the same candidates (the model's correct rate times the number of training questions). The gold answers are used only to set this count, never to choose which samples are admitted. If the buffer policy yields fewer than 16 training examples at some generation (for example a strict filter late in a collapsing run with no real anchor), the run stops and is recorded as halted.
+
+\subsection{Experimental Matrix}
+Crossing the three bounded buffer policies with the four filters gives twelve conditions. Adding the two unfiltered anchor conditions from prior work (Replace and Accumulate-All) gives 14 conditions in total. Phase 2 runs all 14 conditions for 10 recursive generations (G0 to G10) with a single seed as a pilot. Conditions whose trajectories separate in the pilot are then repeated with additional seeds, so that conclusions about them do not rest on one run. Both anchors are re-run in Phase 2 under the matched step budget, so that all 14 conditions are comparable. G0, the fine-tuning of the base model on the real data, is identical across conditions for a given seed and is trained once and shared.
+
+\subsection{Hypotheses}
+We state five hypotheses before running Phase 2.
+\begin{itemize}
+    \item \textbf{H1 (Buffer):} a smaller buffer leads to faster collapse.
+    \item \textbf{H2 (Filter):} a stronger filter leads to slower collapse, at fixed buffer size.
+    \item \textbf{H3 (Interaction):} the filter benefit is larger at smaller buffer sizes.
+    \item \textbf{H4 (Substitution):} a strong filter with a small buffer can match Accumulate-All with no filter.
+    \item \textbf{H5 (Origin):} at the same window length ($W=3$), Real Anchor + Window collapses more slowly than Sliding Window, so real-data origin matters beyond data volume. Because the two differ in volume by the size of $D_0$, a positive result shows that adding real data helps, not that origin alone does.
+\end{itemize}
+
+\subsection{Metrics}
+We log three metrics at each generation, mapped to the collapse taxonomy of \citet{schaeffer2025}:
+
+\begin{enumerate}
+    \item \textbf{Task Accuracy:} The proportion of evaluation questions for which the final answer extracted from a single sampled response exactly matches the gold answer. Answers are extracted with the regular expression \texttt{\#\#\#\# *(-?[0-9][0-9,]*)} after removing thousands separators; if no delimiter is present, the last number in the response is used, and responses containing no number are scored incorrect. Accuracy is our primary metric.
+    \item \textbf{Output Diversity:} Unique extracted answers divided by the number of responses with an extractable answer, on a fixed probe set of the first 50 questions of the GSM8K training split.
+    \item \textbf{Response Length:} The mean number of whitespace-delimited words per response on the probe set. A priori we expected collapsing models to produce shorter, more repetitive output; Section~\ref{sec:phase1results} reports that this expectation was not borne out.
+\end{enumerate}
+
+\subsection{Collapse Criterion}
+We say a run has \textit{collapsed} at the first generation whose accuracy falls below 50\% of that run's generation-0 accuracy. The number of generations until this happens, generations-to-collapse (GTC), is our primary summary statistic; a run that never crosses the threshold is recorded as censored at the final generation.
+
+\subsection{Deviations and Amendments}
+\label{sec:deviations}
+\paragraph{Phase 1 deviations.} Phase 1 covers only the two anchor conditions, run for 10 recursive generations with a single seed (42). The following deviations arose during the Phase 1 runs, mostly from hardware constraints.
+\begin{itemize}
+    \item \textbf{Training steps were not matched across regimes} (Section~\ref{sec:method}, training length).
+    \item \textbf{Per-device batch size and gradient accumulation changed during the runs.} The effective batch size was 16 throughout, but the split was changed to stay within GPU memory: Replace used $4 \times 4$ up to G8 and $2 \times 8$ for G9 and G10; Accumulate-All used $2 \times 8$, then $1 \times 16$, then $4 \times 4$ from G7 onward. % VERIFY: generation at which Accumulate-All moved from 2x8 to 1x16
+    \item \textbf{Gradient checkpointing} was enabled from Replace G8 onward to avoid out-of-memory errors. % VERIFY: which Accumulate-All generations used it
+    \item \textbf{Hardware changed.} All Replace generations and Accumulate-All G0 to G6 ran on a single NVIDIA RTX 3070 (8\,GB); Accumulate-All G7 to G10 ran on a single NVIDIA RTX 4090 (24\,GB). Code, library versions and data were unchanged by this move.
+    \item \textbf{Library versions.} The software environment was rebuilt before Accumulate-All G6 (transformers 4.57.6, peft 0.20.0, trl 0.16.1, accelerate 1.15.0). % VERIFY: versions used before the rebuild
+    \item \textbf{Accumulate-All G0 accuracy was not recorded.} G0 is trained on the same real data with the same recipe in both regimes, so we use the Replace G0 accuracy (0.290) as the baseline for both. This is an approximation, since the two G0 adapters were trained on different hardware and batch configurations. % Or: re-evaluate runs/phase1_accumulate/gen_0 and replace this item.
+\end{itemize}
+
+\paragraph{Amendments before Phase 2.} After Phase 1 and before any Phase 2 run, we changed the protocol relative to the original design document in the following ways, in response to what Phase 1 showed. (i) Training length is now a fixed number of optimisation steps instead of a fixed number of epochs. (ii) The evaluation set is the first 500 test questions instead of 200, to reduce evaluation noise. (iii) Filter admission counts are calibrated to the verifier's count at each generation. (iv) The reservoir budget is 22,419 rather than 7,473, so that it matches the $W=3$ window. (v) The pilot uses a single seed and 10 generations rather than 3 seeds and 15 generations, with additional seeds spent only on conditions that separate. Phase 1 results are not directly comparable with Phase 2 results because of (i) and (ii).
+
+\paragraph{Changes during Phase 2.} Sampling dominated the cost of the first Phase 2 condition (about 28 of 43 minutes per generation), so after Replace was complete we raised the generation batch from 64 questions to 512 sequences per batch for all later conditions. This changes only how many sequences are sampled in parallel, not the sampling distribution, but it changes the random number stream, so conditions are not bit-for-bit comparable with Replace at the sample level. % VERIFY: no other differences, e.g. rerun one generation of Replace with the new batch size to confirm similar accuracy.
+We also note that the Phase 2 G0 model gives much shorter responses than the Phase 1 G0 model (51 versus 95.5 words on the probe set). Phase 1 G0 was trained in a different software environment (Section~\ref{sec:deviations}), which we suspect but have not verified to be the cause.
+
+\section{Results}
+
+\subsection{Phase 1: Both Regimes Collapse; Accumulation Delays It}
+\label{sec:phase1results}
+Table~\ref{tab:accuracy} reports task accuracy for the two anchor regimes in Phase 1 (seed 42, 200 test questions, unmatched compute). The G0 model, fine-tuned on real data only, reaches 0.290 accuracy, giving a collapse threshold of 0.145.
+
+\begin{table}[h]
+    \centering
+    \begin{tabular}{c|cc|cc}
+        \hline
+         & \multicolumn{2}{c|}{Replace} & \multicolumn{2}{c}{Accumulate-All} \\
+        Gen & Accuracy & \% of G0 & Accuracy & \% of G0 \\
+        \hline
+        0  & 0.290 & 100 & 0.290$^\dagger$ & 100 \\
+        1  & 0.225 & 78  & 0.235 & 81 \\
+        2  & 0.190 & 66  & 0.230 & 79 \\
+        3  & 0.150 & 52  & 0.215 & 74 \\
+        4  & \textbf{0.105} & \textbf{36} & 0.160 & 55 \\
+        5  & 0.055 & 19  & 0.125 & 43 \\
+        6  & 0.045 & 16  & 0.135 & 47 \\
+        7  & 0.035 & 12  & \textbf{0.090} & \textbf{31} \\
+        8  & 0.030 & 10  & 0.095 & 33 \\
+        9  & 0.025 & 9   & 0.060 & 21 \\
+        10 & 0.010 & 3   & 0.100 & 34 \\
+        \hline
+    \end{tabular}
+    \caption{Phase 1 GSM8K accuracy on 200 held-out test questions (seed 42). Bold marks the first generation below the collapse threshold (50\% of G0). $^\dagger$Replace G0 value (Section~\ref{sec:deviations}).}
+    \label{tab:accuracy}
+\end{table}
+
+Replace declines at every generation without exception and crosses the collapse threshold at G4, reaching 0.010 (3\% of baseline) by G10. Accumulate-All declines more slowly and crosses the threshold at G7, three generations later. At every generation from G1 onward, Accumulate-All is more accurate than Replace, and the gap widens through the middle of the run (0.125 vs.\ 0.055 at G5; 0.135 vs.\ 0.045 at G6).
+
+However, Accumulate-All does not remain bounded. Its accuracy falls to between 0.060 and 0.100 over G7 to G10, well below the collapse threshold. Its trajectory is non-monotonic in the late generations (for example $+0.040$ from G9 to G10), but with 200 questions the standard error of a single accuracy estimate is roughly 0.02 at these levels, so we do not interpret individual increases as recovery. In our fine-tuning setting, therefore, accumulating all real and synthetic data delays collapse but does not prevent it, in contrast to the bounded test error reported by \citet{gerstgrasser2024} in their settings. Candidate explanations, which this single-seed experiment cannot separate, are: fine-tuning from a pretrained model rather than training from scratch; the real-data share of the Accumulate-All training set shrinking from 50\% at G1 to 9\% at G10 (7,473 of 82,203 examples); unmatched compute; and evaluation noise.
+
+\subsection{Phase 1: Training Loss Is a Misleading Signal}
+Under Replace, the final training loss on each generation's own synthetic data follows a U-shape. It falls from 0.321 at G0 to a minimum of 0.180 at G2, with token-level accuracy on the training data above 95\% at G2 and G3, then rises in every subsequent generation to 0.629 at G10. The checkpoints with the lowest training loss (G2 and G3, at 66\% and 52\% of baseline accuracy) are therefore already close to the collapse threshold. Under Accumulate-All, whose training set always contains the real data, training loss stays comparatively flat (0.200 to 0.281 across G1 to G10). A practitioner monitoring only training loss on self-generated data would select exactly the checkpoints at which task competence is falling fastest.
+
+\subsection{Phase 1: Collapse Lengthens Responses Rather Than Shortening Them}
+Contrary to the expectation stated in our metrics definition, mean response length on the probe set increased in both regimes. Under Replace it rose from 95.5 words at G0 to a peak of 135.8 at G5, before falling back to 116.0 by G10. Under Accumulate-All it rose from 99.8 words at G1 to a peak of 151.4 at G8.
+
+Inspection of the generated responses shows why. From the middle generations onward, Replace models state an answer and then fail to terminate, repeating the same line verbatim until the 256-token limit is reached. By G6 and G7, outputs degrade further into malformed mathematical notation (unbalanced brackets, stray LaTeX and misplaced currency symbols) that never resolves to a well-formed number. Table~\ref{tab:transcripts} shows this progression on a single held-out question. Increasing length is therefore a symptom of a termination failure, not of richer reasoning.
+
+\begin{table}[h]
+    \centering
+    \small
+    \begin{tabular}{c|p{0.72\linewidth}}
+        \hline
+        Gen & Response (Replace, test question 1; gold answer 18) \\
+        \hline
+        0 & Coherent multi-step solution with an arithmetic error; final answer 104. \\
+        4 & Short incorrect solution ending in ``\#\#\#\# 9.8'', then ``The answer is 9.8 cents per day.'' repeated verbatim more than ten times until the token limit. \\
+        7 & Malformed expressions such as \verb|$$\boxed{\text{.$7.5}}$$| and nested \verb|<<...>>| calculator annotations that never resolve; extracted answer 2. \\
+        \hline
+    \end{tabular}
+    \caption{Qualitative progression of Replace outputs on the first GSM8K test question.}
+    \label{tab:transcripts}
+\end{table}
+
+\subsection{Phase 1: Diversity Falls Only Late}
+Output diversity did not track accuracy. Under Replace, diversity stayed at or above its G0 level (0.82) at every generation from G1 to G8 except G2 (0.78), peaking at 0.94 at G7 while accuracy was 0.035. The collapsing model was wrong in varied ways rather than converging on a small set of answers. Diversity dropped only at the end of the run, to 0.694 at G9 and 0.667 at G10. Accumulate-All shows a similar pattern: diversity stayed between 0.80 and 0.86 through G9 and fell to 0.735 at G10. In both regimes this late fall coincides with a change in the training configuration (Section~\ref{sec:deviations}), so we cannot yet distinguish a genuine second phase of collapse, in which accuracy and diversity fall together, from a training-dynamics artefact.
+
+\subsection{Phase 2: Replace Under Matched Compute}
+\label{sec:phase2results}
+Table~\ref{tab:replace2} reports the Replace condition re-run under the Phase 2 protocol (fixed 936 optimisation steps per generation, 500 test questions, seed 42). G0 reaches 0.284 accuracy, giving a collapse threshold of 0.142. Replace crosses the threshold at G4 (0.136), the same generation as in Phase 1, and falls to 0.014 by G10.
+
+\begin{table}[h]
+    \centering
+    \begin{tabular}{c|ccccc}
+        \hline
+        Gen & Accuracy & \% of G0 & Diversity & Length (words) & Train loss \\
+        \hline
+        0  & 0.284 & 100 & 0.82 & 50.9 & 0.318 \\
+        1  & 0.260 & 92  & 0.78 & 53.9 & 0.245 \\
+        2  & 0.214 & 75  & 0.88 & 54.6 & 0.223 \\
+        3  & 0.158 & 56  & 0.82 & 58.0 & 0.222 \\
+        4  & \textbf{0.136} & \textbf{48} & 0.82 & 58.1 & 0.234 \\
+        5  & 0.098 & 35  & 0.88 & 64.8 & 0.260 \\
+        6  & 0.062 & 22  & 0.84 & 70.0 & 0.302 \\
+        7  & 0.028 & 10  & 0.82 & 69.8 & 0.352 \\
+        8  & 0.020 & 7   & 0.72 & 73.7 & 0.413 \\
+        9  & 0.016 & 6   & 0.71 & 61.3 & 0.470 \\
+        10 & 0.014 & 5   & 0.63 & 61.6 & 0.523 \\
+        \hline
+    \end{tabular}
+    \caption{Phase 2 Replace (seed 42, 500 test questions, 936 optimisation steps per generation). Bold marks the first generation below the collapse threshold (50\% of G0).}
+    \label{tab:replace2}
+\end{table}
+
+The qualitative picture from Phase 1 is reproduced. Accuracy declines at every generation. Training loss on the model's own output is again U-shaped, with a minimum at G2 to G3 (0.222), by which point accuracy is already at 56 to 75\% of baseline, and then rises to 0.523 at G10. Diversity stays between 0.78 and 0.88 through G7 and falls only in the last three generations (0.72, 0.71, 0.63), as in Phase 1. Mean response length again rises as accuracy falls (from 50.9 to a peak of 73.7 words at G8), although from a lower starting level than in Phase 1.
+
+\subsection{Phase 2: Buffer $\times$ Filter Grid}
+\textbf{[TO BE COMPLETED AFTER PHASE 2 RUNS: generations-to-collapse heatmap, accuracy trajectories per condition, admitted-sample correctness per filter, and the evaluation of H1 to H5.]}
+
+\section{Discussion}
+\textbf{[TO BE COMPLETED AFTER PHASE 2 RUNS.]}
+
+\subsection{Limitations}
+\begin{itemize}
+    \item \textbf{Single seed.} All Phase 1 results come from one seed, so we cannot report variance across runs, and the generation at which each regime crosses the collapse threshold should be treated as approximate.
+    \item \textbf{Evaluation noise.} Phase 1 accuracy is measured on 200 questions with one sampled response each. The standard error is approximately 0.03 at the G0 accuracy of 0.29 and 0.02 at an accuracy of 0.10, which is comparable to many single-generation changes we observe. Phase 2 uses 500 questions, which reduces but does not remove this.
+    \item \textbf{Unmatched compute in Phase 1.} Part of Accumulate-All's Phase 1 advantage may reflect extra optimisation steps rather than retention. Phase 2 removes this confound.
+    \item \textbf{Answer extraction.} The last-number fallback assigns an answer to truncated or malformed responses, which may slightly inflate late-generation accuracy, and decimal answers are truncated to their integer part.
+    \item \textbf{Configuration changes.} Batch configuration, gradient checkpointing, hardware and software versions changed during the Phase 1 runs (Section~\ref{sec:deviations}), and these changes coincide with the late-run drop in diversity.
+    \item \textbf{Scope.} We study one small model (0.5B parameters), one task (GSM8K), LoRA fine-tuning rather than full fine-tuning or pretraining, and 10 generations. The results may not transfer to larger models, open-ended generation tasks, or pretraining-scale recursion.
+    \item \textbf{Diversity metric.} Our diversity measure counts unique final answers across 50 different questions. It is high for a model that answers randomly as well as for one that answers correctly, so it is only a weak indicator of mode collapse. A per-question measure (several samples to the same question) would be more informative.
+    \item \textbf{Calibration uses gold answers.} The Perplexity and Self-Consistency filters are calibrated to the verifier's count, which uses gold answers to set how many samples to admit. This is appropriate for a controlled comparison but would not be available in a deployment without labels.
+\end{itemize}
+
+\section{Conclusion}
+\textbf{[TO BE COMPLETED AFTER PHASE 2 RUNS.]}
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}
