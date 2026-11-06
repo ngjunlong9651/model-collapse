@@ -427,11 +427,49 @@ About 15 minutes of training and 28 minutes of sampling and evaluation per
 generation (about 43 minutes in total) with 64 questions per generation
 batch. Sampling dominated, so later conditions use 512 sequences per batch.
 
+## Completed: three more conditions (seed 42, 10 generations)
+
+Accuracy by generation (G0 = 0.284, collapse threshold 0.142):
+
+| Gen | Replace | Window, no filter | Real Anchor, no filter | Window + verifier |
+|-----|---------|-------------------|------------------------|-------------------|
+| G1  | 0.260 | 0.262 | 0.268 | 0.310 |
+| G2  | 0.214 | 0.200 | 0.246 | 0.298 |
+| G3  | 0.158 | 0.168 | 0.198 | 0.310 |
+| G4  | 0.136 | 0.120 | 0.170 | 0.298 |
+| G5  | 0.098 | 0.126 | 0.120 | 0.272 |
+| G6  | 0.062 | 0.098 | 0.128 | 0.276 |
+| G7  | 0.028 | 0.044 | 0.088 | 0.264 |
+| G8  | 0.020 | 0.034 | 0.056 | 0.272 |
+| G9  | 0.016 | 0.026 | 0.038 | 0.274 |
+| G10 | 0.014 | 0.020 | 0.024 | 0.244 |
+| Collapse gen | 4 | 4 | 5 | none (censored) |
+
+- **Verifier filter:** with the same W=3 window, accuracy stays between 0.244
+  and 0.310 over 10 generations. The unfiltered window falls to 0.020. The
+  verifier admits about 2,900 to 3,550 of 7,473 samples per generation
+  (39 to 47%). The model's raw correct rate plateaus at about 0.45 to 0.48,
+  while in the unfiltered runs it falls to 0.03 to 0.06.
+- **Window alone:** no help; same collapse generation as Replace.
+- **Real anchor:** one generation later (G5) and higher at most generations
+  from G2 to G9, but all unfiltered runs end between 0.014 and 0.024.
+- **Length:** grows without the verifier (to 92 words for the window, 75 for
+  the anchor), stays at 50 to 61 words with it.
+- **Caveats:** one seed. Standard error of one accuracy value is about 0.02 on
+  500 questions. The verifier run trains on fewer examples (about 10,000 vs
+  22,419) for the same 936 steps. The verifier uses gold answers, so it is an
+  upper bound for label-free filters, which have not been run.
+- **Speed:** with 512 sequences per batch a generation took about 23.5
+  minutes (versus 43), about $0.55 per condition-hour at $0.42 per hour.
+
 ## Status
 
+- Done: `replace_none`, `sliding_window_w3_none`, `real_anchor_w3_none`,
+  `sliding_window_w3_verifier` (4 of 14).
 - `accumulate_all_none`: interrupted during G1 when compute credit ran out;
-  nothing usable yet.
-- Running next (reprioritised to reach a filter result first):
-  `sliding_window_w3_none`, `sliding_window_w3_verifier`,
-  `real_anchor_w3_none`.
-- Not started: the remaining filter and buffer combinations, further seeds.
+  needs a matched-compute re-run.
+- Paused: the rented GPU was destroyed when credit fell below the $3.00 floor.
+  Credit left is $2.84.
+- Not started: the remaining 9 conditions (self-consistency, perplexity,
+  and the other buffer and filter combinations), further seeds. About $15 to
+  $20 more credit is needed.

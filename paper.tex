@@ -30,7 +30,7 @@ However, real training pipelines operate under finite storage and compute budget
 
 This work studies recursive fine-tuning under a bounded retention budget and asks: does improving the quality of what you admit (filtering) substitute for the quantity of data retained for training? If a cheap admission filter lets a small buffer match the stability of a ``keep-all'' regime, the practical implication is direct: data storage and memory costs can be reduced without sacrificing training stability. Conversely, if filtering and retention fix fundamentally different failure modes and cannot substitute for one another, that also constrains how LLM training should allocate resources. Both outcomes are informative. We state our hypotheses before running the experimental grid, which addresses the concern that empirical model collapse results are sensitive to undisclosed design choices \citep{schaeffer2025}.
 
-\paragraph{Status of the study.} The study has two phases. Phase 1, the two anchor regimes (Replace and Accumulate-All, both unfiltered), is complete and reported in Section~\ref{sec:phase1results}. Phase 2, the full buffer $\times$ filter grid with compute matched across conditions, is specified in Section~\ref{sec:method}. It is in progress: the Replace condition has been re-run under the matched protocol (Section~\ref{sec:phase2results}) and the remaining conditions are \textbf{[TO BE ADDED]}. We state clearly throughout which claims rest on which phase.
+\paragraph{Status of the study.} The study has two phases. Phase 1, the two anchor regimes (Replace and Accumulate-All, both unfiltered), is complete and reported in Section~\ref{sec:phase1results}. Phase 2, the full buffer $\times$ filter grid with compute matched across conditions, is specified in Section~\ref{sec:method}. It is in progress: four of the 14 conditions have been run under the matched protocol with a single seed (Replace, Sliding Window and Real Anchor + Window without a filter, and Sliding Window with the verifier filter; Section~\ref{sec:phase2results}), and the remaining ten are \textbf{[TO BE ADDED]}. Only one of the five hypotheses can be partly assessed from these four runs. We state clearly throughout which claims rest on which phase.
 
 Our paper makes the following contributions:
 \begin{itemize}
@@ -280,8 +280,56 @@ Table~\ref{tab:replace2} reports the Replace condition re-run under the Phase 2 
 
 The qualitative picture from Phase 1 is reproduced. Accuracy declines at every generation. Training loss on the model's own output is again U-shaped, with a minimum at G2 to G3 (0.222), by which point accuracy is already at 56 to 75\% of baseline, and then rises to 0.523 at G10. Diversity stays between 0.78 and 0.88 through G7 and falls only in the last three generations (0.72, 0.71, 0.63), as in Phase 1. Mean response length again rises as accuracy falls (from 50.9 to a peak of 73.7 words at G8), although from a lower starting level than in Phase 1.
 
-\subsection{Phase 2: Buffer $\times$ Filter Grid}
-\textbf{[TO BE COMPLETED AFTER PHASE 2 RUNS: generations-to-collapse heatmap, accuracy trajectories per condition, admitted-sample correctness per filter, and the evaluation of H1 to H5.]}
+\subsection{Phase 2: Buffer $\times$ Filter Grid (partial)}
+\label{sec:grid}
+Three further conditions have been run under the same protocol as Replace (seed 42, 10 generations, 936 optimisation steps per generation, 500 test questions): Sliding Window ($W=3$) with no filter, Real Anchor + Window ($W=3$) with no filter, and Sliding Window ($W=3$) with the verifier filter. The other nine conditions have not been run. Table~\ref{tab:grid4} gives accuracy for all four completed conditions and Table~\ref{tab:gtc4} summarises them.
+
+\begin{table}[h]
+    \centering
+    \begin{tabular}{c|cccc}
+        \hline
+        Gen & Replace & Window, no filter & Real Anchor, no filter & Window + verifier \\
+        \hline
+        0  & 0.284 & 0.284 & 0.284 & 0.284 \\
+        1  & 0.260 & 0.262 & 0.268 & 0.310 \\
+        2  & 0.214 & 0.200 & 0.246 & 0.298 \\
+        3  & 0.158 & 0.168 & 0.198 & 0.310 \\
+        4  & \textbf{0.136} & \textbf{0.120} & 0.170 & 0.298 \\
+        5  & 0.098 & 0.126 & \textbf{0.120} & 0.272 \\
+        6  & 0.062 & 0.098 & 0.128 & 0.276 \\
+        7  & 0.028 & 0.044 & 0.088 & 0.264 \\
+        8  & 0.020 & 0.034 & 0.056 & 0.272 \\
+        9  & 0.016 & 0.026 & 0.038 & 0.274 \\
+        10 & 0.014 & 0.020 & 0.024 & 0.244 \\
+        \hline
+    \end{tabular}
+    \caption{Test accuracy by generation for the four completed Phase 2 conditions (seed 42, 500 test questions, $W=3$ where applicable). Bold marks the first generation below the collapse threshold of 0.142.}
+    \label{tab:grid4}
+\end{table}
+
+\begin{table}[h]
+    \centering
+    \begin{tabular}{l|cccc}
+        \hline
+        Condition & GTC & Accuracy at G10 & Diversity at G10 & Words at G10 \\
+        \hline
+        Replace, no filter & 4 & 0.014 & 0.63 & 61.6 \\
+        Sliding Window, no filter & 4 & 0.020 & 0.76 & 92.1 \\
+        Real Anchor + Window, no filter & 5 & 0.024 & 0.72 & 74.6 \\
+        Sliding Window + verifier & censored ($>10$) & 0.244 & 0.96 & 60.7 \\
+        \hline
+    \end{tabular}
+    \caption{Generations-to-collapse (GTC) and G10 summary for the four completed conditions. The verifier run never crossed the threshold and is censored at G10.}
+    \label{tab:gtc4}
+\end{table}
+
+\paragraph{The verifier filter prevented collapse over 10 generations.} With the same $W=3$ window, the unfiltered run falls below the threshold at G4 and ends at 0.020, while the verifier run stays between 0.244 and 0.310 throughout. It rises above the G0 accuracy of 0.284 at G1 to G4 (0.298 to 0.310) and ends at 0.244, which is 86\% of G0. The standard error of a single accuracy value near 0.28 on 500 questions is about 0.02, so the early rise above G0 is within noise and the late dip to 0.244 should not be over-read; the difference from the unfiltered run (0.224 at G10, and larger at G4 to G8) is many standard errors. The verifier admitted between 2,902 and 3,548 of the 7,473 samples per generation (about 39 to 47\%), all of them correct by construction. The model's raw correct rate on the training questions rose from 0.388 at G1 to a plateau of about 0.45 to 0.48, whereas in the unfiltered runs it fell steadily (to 0.034 and 0.061 at G10 for the window and the anchor).
+
+\paragraph{A window alone did not help; adding real data helped only slightly.} Sliding Window without a filter collapsed at the same generation as Replace (G4), and the two are within noise of each other at every generation. Real Anchor + Window crossed the threshold one generation later (G5) and sits above the other unfiltered runs at most generations from G2 to G9 (for example 0.170 versus 0.120 and 0.136 at G4), but all three unfiltered runs end between 0.014 and 0.024. With one seed, a one-generation delay is not strong evidence.
+
+\paragraph{Qualitative signatures.} Without the verifier, responses lengthen as accuracy falls (Sliding Window from 50.9 to 92.1 words, Real Anchor + Window to 74.6), as in Phase 1. With the verifier, length stays between 50 and 61 words. Diversity is noisy on a 50-question probe and does not separate the conditions before G8.
+
+\paragraph{What these four runs say about the hypotheses.} \textbf{H2 (Filter)} is supported for one filter, the verifier, which uses the gold answers and is therefore an upper bound on what a label-free filter can do; the perplexity and self-consistency filters, which are the practical ones, have not been run. \textbf{H5 (Origin)} is only weakly supported: Real Anchor + Window delayed collapse by one generation. Note that the verifier run trains on a smaller set (about 10,000 examples, versus 22,419 for the unfiltered window) for the same 936 steps, so it sees each example more often; we have not tested whether this matters. \textbf{H1, H3 and H4} cannot be assessed: they need Accumulate-All, the Reservoir and the filters on the other buffers. All of the above is from a single seed and should be treated as a pilot result.
 
 \section{Discussion}
 \textbf{[TO BE COMPLETED AFTER PHASE 2 RUNS.]}
