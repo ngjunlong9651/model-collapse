@@ -462,14 +462,50 @@ Accuracy by generation (G0 = 0.284, collapse threshold 0.142):
 - **Speed:** with 512 sequences per batch a generation took about 23.5
   minutes (versus 43), about $0.55 per condition-hour at $0.42 per hour.
 
+## Completed: three more conditions (seed 42, 10 generations)
+
+Accumulate-All, Sliding Window + perplexity, Sliding Window + self-consistency.
+
+| Gen | Accum-All | Window + perplexity | Window + self-consistency |
+|-----|-----------|---------------------|---------------------------|
+| G1  | 0.268 | 0.290 | 0.294 |
+| G2  | 0.246 | 0.284 | 0.284 |
+| G3  | 0.198 | 0.282 | 0.310 |
+| G4  | 0.198 | 0.298 | 0.282 |
+| G5  | 0.162 | 0.274 | 0.252 |
+| G6  | 0.138 | 0.294 | 0.266 |
+| G7  | 0.136 | 0.288 | 0.276 |
+| G8  | 0.120 | 0.292 | 0.254 |
+| G9  | 0.106 | 0.286 | 0.254 |
+| G10 | 0.102 | 0.268 | 0.240 |
+| Collapse gen | 6 | none (censored) | none (censored) |
+
+- **Accumulate-All** (matched compute) collapses at G6 and ends at 0.102,
+  with 82,203 training examples at G10. Its first three generations match
+  Real Anchor + Window exactly, as they should (same data until G3).
+- **Both label-free filters prevented collapse** over 10 generations, ending
+  at 0.268 (perplexity) and 0.240 (self-consistency), the same as the
+  verifier (0.244) within noise (standard error about 0.02).
+- **Admitted set purity:** about 56 to 58% correct under perplexity, 76 to
+  88% under self-consistency, against 38 to 48% in raw samples.
+- **H4 supported:** any of the three filters with a window of about 9,000 to
+  10,000 examples beat Accumulate-All with no filter (82,000 examples) by
+  more than 2x.
+- **Important caveat:** these filters admit exactly as many samples as the
+  verifier would (calibration), which needs the number of correct answers.
+  They are untested with an admission rate chosen without labels.
+- **Speed and cost:** perplexity 25 min per generation, self-consistency 45
+  min per generation (5 samples per question), others 23.5. The plan cost
+  about $7.95 including about $0.70 lost to a failed first launch (a numeric
+  error in sampling on one rented machine, and two machines that would not
+  start).
+
 ## Status
 
-- Done: `replace_none`, `sliding_window_w3_none`, `real_anchor_w3_none`,
-  `sliding_window_w3_verifier` (4 of 14).
-- `accumulate_all_none`: interrupted during G1 when compute credit ran out;
-  needs a matched-compute re-run.
-- Paused: the rented GPU was destroyed when credit fell below the $3.00 floor.
-  Credit left is $2.84.
-- Not started: the remaining 9 conditions (self-consistency, perplexity,
-  and the other buffer and filter combinations), further seeds. About $15 to
-  $20 more credit is needed.
+- Done (7 of 14): `replace_none`, `accumulate_all_none`,
+  `sliding_window_w3_none`, `real_anchor_w3_none`,
+  `sliding_window_w3_verifier`, `sliding_window_w3_perplexity`,
+  `sliding_window_w3_self_consistency`.
+- Not started (7): Reservoir with all four filters, Real Anchor with the
+  verifier, perplexity and self-consistency filters. Further seeds.
+- Compute paused: no instance running. Credit left $4.89.

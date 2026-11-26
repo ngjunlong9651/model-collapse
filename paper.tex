@@ -12,7 +12,7 @@
 \maketitle
 
 \begin{abstract}
-Models trained recursively on their own output are known to degrade, but real training pipelines can neither retain all past data nor ignore the quality of what they admit. We study recursive LoRA fine-tuning of Qwen2.5-0.5B-Instruct on GSM8K and cross five buffer retention policies with four admission filters of increasing strength, with compute matched across conditions. In a completed first phase (the two published anchor regimes, one seed, ten recursive generations), we find that accumulating all data delays collapse by three generations but does not prevent it, that training loss on self-generated data is a misleading health signal, and that collapse lengthens rather than shortens responses. \textbf{[FILL IN AFTER PHASE 2: one sentence on the buffer $\times$ filter result.]}
+Models trained recursively on their own output are known to degrade, but real training pipelines can neither retain all past data nor ignore the quality of what they admit. We study recursive LoRA fine-tuning of Qwen2.5-0.5B-Instruct on GSM8K and cross five buffer retention policies with four admission filters of increasing strength, with compute matched across conditions. In a completed first phase (the two published anchor regimes, one seed, ten recursive generations), we find that accumulating all data delays collapse by three generations but does not prevent it, that training loss on self-generated data is a misleading health signal, and that collapse lengthens rather than shortens responses. In a partial second phase (seven of 14 conditions, one seed, ten generations), a filter with a small buffer prevented collapse where unfiltered buffers of up to 82,000 examples did not: Sliding Window plus the verifier, perplexity or self-consistency filter held accuracy at 0.24 to 0.27 against a starting 0.28, whereas Accumulate-All with no filter fell to 0.10 and the other unfiltered buffers to about 0.02. \textbf{[UPDATE AFTER THE REMAINING CONDITIONS AND ADDITIONAL SEEDS.]}
 \end{abstract}
 
 \section{Introduction}
@@ -30,7 +30,7 @@ However, real training pipelines operate under finite storage and compute budget
 
 This work studies recursive fine-tuning under a bounded retention budget and asks: does improving the quality of what you admit (filtering) substitute for the quantity of data retained for training? If a cheap admission filter lets a small buffer match the stability of a ``keep-all'' regime, the practical implication is direct: data storage and memory costs can be reduced without sacrificing training stability. Conversely, if filtering and retention fix fundamentally different failure modes and cannot substitute for one another, that also constrains how LLM training should allocate resources. Both outcomes are informative. We state our hypotheses before running the experimental grid, which addresses the concern that empirical model collapse results are sensitive to undisclosed design choices \citep{schaeffer2025}.
 
-\paragraph{Status of the study.} The study has two phases. Phase 1, the two anchor regimes (Replace and Accumulate-All, both unfiltered), is complete and reported in Section~\ref{sec:phase1results}. Phase 2, the full buffer $\times$ filter grid with compute matched across conditions, is specified in Section~\ref{sec:method}. It is in progress: four of the 14 conditions have been run under the matched protocol with a single seed (Replace, Sliding Window and Real Anchor + Window without a filter, and Sliding Window with the verifier filter; Section~\ref{sec:phase2results}), and the remaining ten are \textbf{[TO BE ADDED]}. Only one of the five hypotheses can be partly assessed from these four runs. We state clearly throughout which claims rest on which phase.
+\paragraph{Status of the study.} The study has two phases. Phase 1, the two anchor regimes (Replace and Accumulate-All, both unfiltered), is complete and reported in Section~\ref{sec:phase1results}. Phase 2, the full buffer $\times$ filter grid with compute matched across conditions, is specified in Section~\ref{sec:method}. It is in progress: seven of the 14 conditions have been run under the matched protocol with a single seed (Replace, Accumulate-All, Sliding Window and Real Anchor + Window without a filter, and Sliding Window with the verifier, perplexity and self-consistency filters; Section~\ref{sec:grid}), and the remaining seven are \textbf{[TO BE ADDED]}. We state clearly throughout which claims rest on which phase.
 
 Our paper makes the following contributions:
 \begin{itemize}
@@ -282,54 +282,67 @@ The qualitative picture from Phase 1 is reproduced. Accuracy declines at every g
 
 \subsection{Phase 2: Buffer $\times$ Filter Grid (partial)}
 \label{sec:grid}
-Three further conditions have been run under the same protocol as Replace (seed 42, 10 generations, 936 optimisation steps per generation, 500 test questions): Sliding Window ($W=3$) with no filter, Real Anchor + Window ($W=3$) with no filter, and Sliding Window ($W=3$) with the verifier filter. The other nine conditions have not been run. Table~\ref{tab:grid4} gives accuracy for all four completed conditions and Table~\ref{tab:gtc4} summarises them.
+Seven of the 14 conditions have been run under the same protocol (seed 42, 10 generations, 936 optimisation steps per generation, 500 test questions): Replace (Section~\ref{sec:phase2results}), Accumulate-All, Sliding Window ($W=3$) and Real Anchor + Window ($W=3$), each with no filter, and Sliding Window with each of the verifier, perplexity and self-consistency filters. The remaining seven conditions (the Reservoir with each filter, the Real Anchor with the three filters, and the perplexity, self-consistency and verifier filters on the buffers not yet run) have not been run. Table~\ref{tab:grid7} gives accuracy for all seven and Table~\ref{tab:gtc7} summarises them.
 
 \begin{table}[h]
     \centering
-    \begin{tabular}{c|cccc}
+    \footnotesize
+    \setlength{\tabcolsep}{4pt}
+    \begin{tabular}{c|ccccc|ccc}
         \hline
-        Gen & Replace & Window, no filter & Real Anchor, no filter & Window + verifier \\
+        & \multicolumn{4}{c}{No filter} & & \multicolumn{3}{c}{Sliding Window $W=3$ + filter} \\
+        Gen & Replace & Window & Anchor & Accum. & & Verifier & Perplexity & Self-cons. \\
         \hline
-        0  & 0.284 & 0.284 & 0.284 & 0.284 \\
-        1  & 0.260 & 0.262 & 0.268 & 0.310 \\
-        2  & 0.214 & 0.200 & 0.246 & 0.298 \\
-        3  & 0.158 & 0.168 & 0.198 & 0.310 \\
-        4  & \textbf{0.136} & \textbf{0.120} & 0.170 & 0.298 \\
-        5  & 0.098 & 0.126 & \textbf{0.120} & 0.272 \\
-        6  & 0.062 & 0.098 & 0.128 & 0.276 \\
-        7  & 0.028 & 0.044 & 0.088 & 0.264 \\
-        8  & 0.020 & 0.034 & 0.056 & 0.272 \\
-        9  & 0.016 & 0.026 & 0.038 & 0.274 \\
-        10 & 0.014 & 0.020 & 0.024 & 0.244 \\
+        0  & 0.284 & 0.284 & 0.284 & 0.284 & & 0.284 & 0.284 & 0.284 \\
+        1  & 0.260 & 0.262 & 0.268 & 0.268 & & 0.310 & 0.290 & 0.294 \\
+        2  & 0.214 & 0.200 & 0.246 & 0.246 & & 0.298 & 0.284 & 0.284 \\
+        3  & 0.158 & 0.168 & 0.198 & 0.198 & & 0.310 & 0.282 & 0.310 \\
+        4  & \textbf{0.136} & \textbf{0.120} & 0.170 & 0.198 & & 0.298 & 0.298 & 0.282 \\
+        5  & 0.098 & 0.126 & \textbf{0.120} & 0.162 & & 0.272 & 0.274 & 0.252 \\
+        6  & 0.062 & 0.098 & 0.128 & \textbf{0.138} & & 0.276 & 0.294 & 0.266 \\
+        7  & 0.028 & 0.044 & 0.088 & 0.136 & & 0.264 & 0.288 & 0.276 \\
+        8  & 0.020 & 0.034 & 0.056 & 0.120 & & 0.272 & 0.292 & 0.254 \\
+        9  & 0.016 & 0.026 & 0.038 & 0.106 & & 0.274 & 0.286 & 0.254 \\
+        10 & 0.014 & 0.020 & 0.024 & 0.102 & & 0.244 & 0.268 & 0.240 \\
         \hline
     \end{tabular}
-    \caption{Test accuracy by generation for the four completed Phase 2 conditions (seed 42, 500 test questions, $W=3$ where applicable). Bold marks the first generation below the collapse threshold of 0.142.}
-    \label{tab:grid4}
+    \caption{Test accuracy by generation for the seven completed Phase 2 conditions (seed 42, 500 test questions). Bold marks the first generation below the collapse threshold of 0.142. Window, Anchor and Accum.\ are Sliding Window, Real Anchor + Window and Accumulate-All.}
+    \label{tab:grid7}
 \end{table}
 
 \begin{table}[h]
     \centering
-    \begin{tabular}{l|cccc}
+    \small
+    \begin{tabular}{l|ccccc}
         \hline
-        Condition & GTC & Accuracy at G10 & Diversity at G10 & Words at G10 \\
+        Condition & GTC & Acc.\ G10 & Div.\ G10 & Words G10 & Train size G10 \\
         \hline
-        Replace, no filter & 4 & 0.014 & 0.63 & 61.6 \\
-        Sliding Window, no filter & 4 & 0.020 & 0.76 & 92.1 \\
-        Real Anchor + Window, no filter & 5 & 0.024 & 0.72 & 74.6 \\
-        Sliding Window + verifier & censored ($>10$) & 0.244 & 0.96 & 60.7 \\
+        Replace, no filter & 4 & 0.014 & 0.63 & 61.6 & 7,473 \\
+        Sliding Window, no filter & 4 & 0.020 & 0.76 & 92.1 & 22,419 \\
+        Real Anchor + Window, no filter & 5 & 0.024 & 0.72 & 74.6 & 29,892 \\
+        Accumulate-All, no filter & 6 & 0.102 & 0.88 & 69.9 & 82,203 \\
+        Sliding Window + verifier & censored & 0.244 & 0.96 & 60.7 & 10,217 \\
+        Sliding Window + perplexity & censored & 0.268 & 0.84 & 46.8 & 8,627 \\
+        Sliding Window + self-consistency & censored & 0.240 & 0.88 & 50.1 & 8,952 \\
         \hline
     \end{tabular}
-    \caption{Generations-to-collapse (GTC) and G10 summary for the four completed conditions. The verifier run never crossed the threshold and is censored at G10.}
-    \label{tab:gtc4}
+    \caption{Generations-to-collapse (GTC) and G10 summary for the seven completed conditions. Censored means the run never crossed the threshold in 10 generations. Train size is the number of examples in the G10 training set, which was trained for the same 936 steps in every condition.}
+    \label{tab:gtc7}
 \end{table}
 
-\paragraph{The verifier filter prevented collapse over 10 generations.} With the same $W=3$ window, the unfiltered run falls below the threshold at G4 and ends at 0.020, while the verifier run stays between 0.244 and 0.310 throughout. It rises above the G0 accuracy of 0.284 at G1 to G4 (0.298 to 0.310) and ends at 0.244, which is 86\% of G0. The standard error of a single accuracy value near 0.28 on 500 questions is about 0.02, so the early rise above G0 is within noise and the late dip to 0.244 should not be over-read; the difference from the unfiltered run (0.224 at G10, and larger at G4 to G8) is many standard errors. The verifier admitted between 2,902 and 3,548 of the 7,473 samples per generation (about 39 to 47\%), all of them correct by construction. The model's raw correct rate on the training questions rose from 0.388 at G1 to a plateau of about 0.45 to 0.48, whereas in the unfiltered runs it fell steadily (to 0.034 and 0.061 at G10 for the window and the anchor).
+\paragraph{All three filters prevented collapse over 10 generations, the unfiltered runs did not.} With the same $W=3$ window, the unfiltered run falls below the threshold at G4 and ends at 0.020. The verifier, perplexity and self-consistency runs end at 0.244, 0.268 and 0.240, and none of them crosses the threshold. They are indistinguishable from one another at this sample size: the standard error of a single accuracy near 0.28 on 500 questions is about 0.02, and the three trajectories overlap throughout. The early values above the G0 accuracy of 0.284 (up to 0.310) are within noise. The self-consistency run drifts down slightly after G3 (0.310 to 0.240), and the verifier run also ends lower than it peaked, so a longer run could separate them; at 10 generations we cannot.
 
-\paragraph{A window alone did not help; adding real data helped only slightly.} Sliding Window without a filter collapsed at the same generation as Replace (G4), and the two are within noise of each other at every generation. Real Anchor + Window crossed the threshold one generation later (G5) and sits above the other unfiltered runs at most generations from G2 to G9 (for example 0.170 versus 0.120 and 0.136 at G4), but all three unfiltered runs end between 0.014 and 0.024. With one seed, a one-generation delay is not strong evidence.
+\paragraph{The label-free filters admit impure data yet still work.} The verifier admits only correct answers by construction. The perplexity and self-consistency filters admit the same number of samples (2,859 to 3,548 per generation, the verifier's count) but not the same samples: the admitted set is 56 to 58\% correct under perplexity and 76 to 88\% correct under self-consistency, against 38 to 48\% in the raw samples before filtering. The correctness of the admitted set under self-consistency declines from 0.88 at G1 to 0.76 at G10. That the perplexity filter prevents collapse with an admitted set that is only 57\% correct suggests that the benefit is not simply a matter of training on correct answers; we have not investigated what the perplexity filter selects.
 
-\paragraph{Qualitative signatures.} Without the verifier, responses lengthen as accuracy falls (Sliding Window from 50.9 to 92.1 words, Real Anchor + Window to 74.6), as in Phase 1. With the verifier, length stays between 50 and 61 words. Diversity is noisy on a 50-question probe and does not separate the conditions before G8.
+\paragraph{A filter with a small buffer beat Accumulate-All with no filter (H4).} Accumulate-All, which keeps 82,203 examples by G10, collapses at G6 and ends at 0.102. Each of the three filtered runs trains on fewer than 10,500 examples at G10 and ends at 0.240 to 0.268, which is more than twice as high. The filtered runs also remain above the collapse threshold throughout, whereas Accumulate-All crosses it. With matched optimisation steps, this removes the compute confound that affected Phase 1: accumulation still delays collapse (G6 versus G4 for Replace) but does not prevent it.
 
-\paragraph{What these four runs say about the hypotheses.} \textbf{H2 (Filter)} is supported for one filter, the verifier, which uses the gold answers and is therefore an upper bound on what a label-free filter can do; the perplexity and self-consistency filters, which are the practical ones, have not been run. \textbf{H5 (Origin)} is only weakly supported: Real Anchor + Window delayed collapse by one generation. Note that the verifier run trains on a smaller set (about 10,000 examples, versus 22,419 for the unfiltered window) for the same 936 steps, so it sees each example more often; we have not tested whether this matters. \textbf{H1, H3 and H4} cannot be assessed: they need Accumulate-All, the Reservoir and the filters on the other buffers. All of the above is from a single seed and should be treated as a pilot result.
+\paragraph{Buffers alone delay collapse, and size barely matters until it is large (H1, H5).} Collapse generation rises from 4 (Replace, 7,473 examples; Sliding Window, 22,419) to 5 (Real Anchor + Window, 29,892) to 6 (Accumulate-All, 82,203). The Sliding Window is as bad as Replace despite three times the data, and adding the real data to the window helped by one generation. With one seed, differences of one generation are within noise, so these results do not establish that buffer size or real-data origin matter; they show only that no unfiltered buffer prevented collapse.
+
+\paragraph{Qualitative signatures.} Without a filter, responses lengthen as accuracy falls (Sliding Window from 50.9 to 92.1 words, Real Anchor + Window to 74.6, Accumulate-All to 69.9), as in Phase 1. With a filter, length stays near the G0 value (46.8 to 60.7 words). Diversity is noisy on a 50-question probe and does not separate the conditions before G8.
+
+\paragraph{Important caveat on the filters.} The perplexity and self-consistency filters are calibrated to admit exactly as many samples as the verifier would, which requires knowing how many of the model's answers are correct. The gold answers are used only to set that count, not to select samples, but the count is a form of label information that a deployed pipeline would not have. These results therefore show that the selection rules work well when given the right admission rate. They do not show that the filters work with an admission rate chosen without labels, which is the practical case, and we have not tested it.
+
+\paragraph{What these seven runs say about the hypotheses.} \textbf{H2 (Filter)} is supported: at the same buffer, each of the three filters prevented collapse in 10 generations, while no filter did not, although we cannot rank the filters against each other. \textbf{H4 (Substitution)} is supported: a strong filter with a small buffer outperformed Accumulate-All with no filter by a wide margin. \textbf{H1 (Buffer)} is only weakly supported and \textbf{H5 (Origin)} only very weakly, for the reasons above. \textbf{H3 (Interaction)} cannot be assessed: it needs the filters on buffers other than the Sliding Window. All of the above is from a single seed and should be treated as a pilot result.
 
 \section{Discussion}
 \textbf{[TO BE COMPLETED AFTER PHASE 2 RUNS.]}
