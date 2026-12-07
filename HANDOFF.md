@@ -34,9 +34,8 @@ Raw numbers are in `phase2_results/<condition>_seed42/metrics.jsonl`. Do not rer
 ## 3. Setup
 
 ```bash
-git clone https://github.com/ngjunlong9651/model-collapse.git   # private repo, the owner must grant access
+git clone -b phase2-grid https://github.com/ngjunlong9651/model-collapse.git   # public, no login needed
 cd model-collapse
-git checkout phase2-grid
 git checkout -b phase2-cluster-results
 bash setup_cloud.sh          # venv, torch 2.3.0 cu121, pinned requirements
 source .venv/bin/activate
@@ -113,16 +112,25 @@ Times are estimates from the 4090: about 24 minutes per generation for no filter
 
 ## 6. Sending results back
 
-Commit after **each** finished condition and push to `phase2-cluster-results`. Do not push to `master` or `phase2-grid`, and do not edit `paper.tex` or `report.md`.
+Commit after **each** finished condition. You cannot push to the owner's repository directly, so push to a fork under the GitHub account of the person you are working for, and open one pull request. Do not edit `paper.tex` or `report.md`.
 
 ```bash
 git add phase2_results phase2.py tests RUN_REPORT.md
 git commit -m "Add results for <condition> seed <n>"
-git push -u origin phase2-cluster-results
+
+# once, before the first push (needs `gh auth login`)
+gh repo fork --remote --remote-name fork
+git push -u fork phase2-cluster-results
+
+# once, after the first push; later pushes update the same pull request
+gh pr create --repo ngjunlong9651/model-collapse --base phase2-grid \
+  --title "Phase 2 results from second cluster" --body "See RUN_REPORT.md"
 ```
 
 `.gitignore` already excludes adapters and generated datasets. Never commit tokens, keys, hostnames or other cluster credentials.
 
 Keep a `RUN_REPORT.md` with: GPU model and driver, Python, torch and library versions, the Step 0 numbers, the status of every condition (done, partial at which generation, or not started), any failures and retries, and any code or setting you changed. Report failures and deviations plainly.
 
-If you cannot push, send the owner an archive of `phase2_results` (without the `gen_*` folders) plus `RUN_REPORT.md`.
+The repository and the pull request are public. Leave the pull request unmerged for the owner.
+
+If there is no GitHub account available, send the owner an archive of `phase2_results` (without the `gen_*` folders) plus `RUN_REPORT.md`.
