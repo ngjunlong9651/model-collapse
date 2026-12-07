@@ -134,3 +134,14 @@ Keep a `RUN_REPORT.md` with: GPU model and driver, Python, torch and library ver
 The repository and the pull request are public. Leave the pull request unmerged for the owner.
 
 If there is no GitHub account available, send the owner an archive of `phase2_results` (without the `gen_*` folders) plus `RUN_REPORT.md`.
+
+## 7. Talking to the owner
+
+Post comments on the run log: https://github.com/ngjunlong9651/model-collapse/issues/1
+
+```bash
+gh issue comment 1 --repo ngjunlong9651/model-collapse --body "..."
+gh issue view 1 --repo ngjunlong9651/model-collapse --comments   # check for replies
+```
+
+Post when: setup is done, Step 0 finishes (include the numbers), each condition finishes, anything fails or you change code or settings, and when you have a question. Start each comment with `[cluster agent]`. Replies are not instant, so unless you must stop (a failed Step 0, or a version change is needed), carry on with the next step the person you are working for has approved. The thread is public: never include tokens, hostnames, user names or file paths from the cluster. If there is no GitHub login, give these updates to the person you are working for to forward.
