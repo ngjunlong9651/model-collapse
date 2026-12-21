@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datasets import Dataset
 from data import load_gsm8k, format_for_sft, extract_answer
 from buffer import Replace, AccumulateAll, SlidingWindow, RealAnchorWindow, Reservoir
-from filters import (filter_none, filter_perplexity, filter_self_consistency,
+from filters import (filter_none, filter_perplexity, filter_random, filter_self_consistency,
                      filter_verifier, build_gold_lookup)
 
 # Phase 2 protocol. Every condition trains for exactly STEPS optimisation steps
@@ -49,6 +49,13 @@ for _name in ("replace", "accumulate_all"):
 for _filt in ("none", "verifier", "self_consistency", "perplexity"):
     for _buf in ("sliding_window_w3", "real_anchor_w3", "reservoir"):
         CONDITIONS[f"{_buf}_{_filt}"] = (_buf, _filt)
+
+# Follow-ups outside the 14-condition grid. Their admission rate is a constant,
+# so no gold answers are used, not even to set the count. 0.4 is close to the
+# 38 to 40% the calibrated perplexity filter admitted at seed 42.
+FIXED_RATES = {"perplexity_fixed50": 0.5, "random_fixed40": 0.4}
+for _filt in FIXED_RATES:
+    CONDITIONS[f"sliding_window_w3_{_filt}"] = ("sliding_window_w3", _filt)
 
 
 class GpuBackend:
@@ -154,7 +161,8 @@ def run_condition(name: str, seed: int, n_generations: int, out_root: str,
     samples as the verifier would (the model's own correct rate on the train
     questions). The gold answers are used only to set that count, never to
     select samples, so differences between filters are not just differences
-    in how much data they keep.
+    in how much data they keep. The FIXED_RATES conditions skip this and admit
+    a constant fraction.
 
     Resume: after each generation the admitted set is persisted and
     state.json updated, so a restart replays the admitted sets through a fresh
@@ -192,13 +200,15 @@ def run_condition(name: str, seed: int, n_generations: int, out_root: str,
         raw = backend.generate(adapter, questions, k, seed * 1000 + gen)
         n_correct = sum(_is_correct(ex, gold_lookup) for ex in raw)
         correct_rate = n_correct / len(raw)
-        target_n = round(correct_rate * len(questions))
+        target_n = round(FIXED_RATES.get(filter_name, correct_rate) * len(questions))
 
         if filter_name == "none":
             admitted = filter_none(raw)
         elif filter_name == "verifier":
             admitted = filter_verifier(raw, gold_lookup)
-        elif filter_name == "perplexity":
+        elif filter_name == "random_fixed40":
+            admitted = filter_random(raw, admit_rate=FIXED_RATES[filter_name], seed=seed * 1000 + gen)
+        elif filter_name in ("perplexity", "perplexity_fixed50"):
             ppl = backend.perplexities(adapter, raw)
             admitted = filter_perplexity(raw, ppl, admit_rate=target_n / len(raw))
         else:

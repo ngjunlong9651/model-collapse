@@ -54,7 +54,7 @@ def run(name, tmp_path, backend=None, gens=3):
     return backend, rows
 
 def test_conditions_cover_the_grid():
-    assert len(CONDITIONS) == 14
+    assert len(CONDITIONS) == 14 + len(phase2.FIXED_RATES)
     assert list(CONDITIONS)[:2] == ["replace_none", "accumulate_all_none"]
 
 def test_gen0_shared_across_conditions(tmp_path):
@@ -78,6 +78,15 @@ def test_perplexity_and_consistency_match_verifier_count(tmp_path):
         _, rows = run(name, tmp_path / name, gens=2)
         assert all(r["target_admitted"] == r["admitted"] for r in rows[1:]), name
         assert rows[1]["target_admitted"] > 0
+
+def test_fixed_rate_conditions_ignore_gold_answers(tmp_path):
+    for filt, rate in phase2.FIXED_RATES.items():
+        counts = []
+        for n_right in (0, 10, N_Q):
+            _, rows = run(f"sliding_window_w3_{filt}", tmp_path / f"{filt}{n_right}",
+                          FakeBackend(n_right), gens=2)
+            counts += [(r["target_admitted"], r["admitted"]) for r in rows[1:]]
+        assert set(counts) == {(round(rate * N_Q),) * 2}, filt
 
 def test_self_consistency_target_uses_per_question_rate(tmp_path):
     _, rows = run("sliding_window_w3_self_consistency", tmp_path, gens=1)

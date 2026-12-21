@@ -81,3 +81,12 @@ def test_self_consistency_admit_rate_keeps_most_agreed_questions():
     # A target larger than the number of clear winners keeps all of them.
     kept = filter_self_consistency(samples, admit_rate=1.0)
     assert [ex["question"] for ex in kept] == ["q0", "q1", "q2"]
+
+def test_random_filter_is_seeded_and_keeps_order():
+    from filters import filter_random
+    samples = [{"question": f"q{i}", "answer": str(i)} for i in range(100)]
+    a = filter_random(samples, admit_rate=0.4, seed=1)
+    assert len(a) == 40
+    assert a == filter_random(samples, admit_rate=0.4, seed=1)
+    assert a != filter_random(samples, admit_rate=0.4, seed=2)
+    assert [int(ex["answer"]) for ex in a] == sorted(int(ex["answer"]) for ex in a)

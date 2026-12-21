@@ -1,6 +1,7 @@
 from __future__ import annotations
 import gc
 import math
+import random
 from collections import Counter
 from data import extract_answer
 
@@ -31,6 +32,13 @@ def filter_perplexity(samples: list[dict], perplexities: list[float],
         keep = set(sorted(range(len(samples)), key=lambda i: perplexities[i])[:n_keep])
     else:
         keep = {i for i, p in enumerate(perplexities) if p < threshold}
+    return [ex for i, ex in enumerate(samples) if i in keep]
+
+def filter_random(samples: list[dict], admit_rate: float, seed: int, **kwargs) -> list[dict]:
+    """Control: admit a uniformly random fraction, ignoring quality. Separates
+    the effect of selecting good samples from that of keeping fewer samples."""
+    n_keep = round(admit_rate * len(samples))
+    keep = set(random.Random(seed).sample(range(len(samples)), n_keep))
     return [ex for i, ex in enumerate(samples) if i in keep]
 
 def filter_self_consistency(samples: list[dict], min_votes: int = 1,
