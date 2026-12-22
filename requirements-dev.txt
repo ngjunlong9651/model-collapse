@@ -1,0 +1,5 @@
+# Enough to run the tests and the plots. No GPU stack: the tests use a fake
+# backend. For training, use requirements.txt and setup_cloud.sh.
+datasets==5.0.1
+pytest
+matplotlib
