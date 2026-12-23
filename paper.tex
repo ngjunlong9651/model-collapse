@@ -5,14 +5,14 @@
 
 \title{Do Better Filters Beat Bigger Buffers? Practical Model Collapse Mitigation in Recursive LLM Fine-Tuning}
 \author{Jun Long Ng}
-\date{November 2026 (draft)}
+\date{December 2026 (draft)}
 
 \begin{document}
 
 \maketitle
 
 \begin{abstract}
-Models trained recursively on their own output are known to degrade, but real training pipelines can neither retain all past data nor ignore the quality of what they admit. We study recursive LoRA fine-tuning of Qwen2.5-0.5B-Instruct on GSM8K and cross five buffer retention policies with four admission filters of increasing strength, with compute matched across conditions. In a completed first phase (the two published anchor regimes, one seed, ten recursive generations), we find that accumulating all data delays collapse by three generations but does not prevent it, that training loss on self-generated data is a misleading health signal, and that collapse lengthens rather than shortens responses. In a partial second phase (seven of 14 conditions, one seed, ten generations), a filter with a small buffer prevented collapse where unfiltered buffers of up to 82,000 examples did not: Sliding Window plus the verifier, perplexity or self-consistency filter held accuracy at 0.24 to 0.27 against a starting 0.28, whereas Accumulate-All with no filter fell to 0.10 and the other unfiltered buffers to about 0.02. \textbf{[UPDATE AFTER THE REMAINING CONDITIONS AND ADDITIONAL SEEDS.]}
+Models trained recursively on their own output are known to degrade, but real training pipelines can neither retain all past data nor ignore the quality of what they admit. We study recursive LoRA fine-tuning of Qwen2.5-0.5B-Instruct on GSM8K and cross five buffer retention policies with four admission filters of increasing strength, with compute matched across conditions. In a completed first phase (the two published anchor regimes, one seed, ten recursive generations), we find that accumulating all data delays collapse by three generations but does not prevent it, that training loss on self-generated data is a misleading health signal, and that collapse lengthens rather than shortens responses. In a partial second phase (seven of 14 conditions, ten generations), a filter with a small buffer prevented collapse where unfiltered buffers of up to 82,000 examples did not: Sliding Window plus the verifier, perplexity or self-consistency filter held accuracy at 0.24 to 0.27 against a starting 0.28, whereas Accumulate-All with no filter fell to 0.10 and the other unfiltered buffers to about 0.02. The gap between the verifier and no filter repeated on two further seeds (0.236 to 0.250 against 0.020 to 0.028 at the tenth generation). Two follow-up controls suggest that what is admitted matters more than how much: admitting a random 40\% of samples still collapsed, while admitting the lowest-perplexity 50\%, with no labels used, did not collapse in ten generations but declined steadily.
 \end{abstract}
 
 \section{Introduction}
@@ -30,15 +30,15 @@ However, real training pipelines operate under finite storage and compute budget
 
 This work studies recursive fine-tuning under a bounded retention budget and asks: does improving the quality of what you admit (filtering) substitute for the quantity of data retained for training? If a cheap admission filter lets a small buffer match the stability of a ``keep-all'' regime, the practical implication is direct: data storage and memory costs can be reduced without sacrificing training stability. Conversely, if filtering and retention fix fundamentally different failure modes and cannot substitute for one another, that also constrains how LLM training should allocate resources. Both outcomes are informative. We state our hypotheses before running the experimental grid, which addresses the concern that empirical model collapse results are sensitive to undisclosed design choices \citep{schaeffer2025}.
 
-\paragraph{Status of the study.} The study has two phases. Phase 1, the two anchor regimes (Replace and Accumulate-All, both unfiltered), is complete and reported in Section~\ref{sec:phase1results}. Phase 2, the full buffer $\times$ filter grid with compute matched across conditions, is specified in Section~\ref{sec:method}. It is in progress: seven of the 14 conditions have been run under the matched protocol with a single seed (Replace, Accumulate-All, Sliding Window and Real Anchor + Window without a filter, and Sliding Window with the verifier, perplexity and self-consistency filters; Section~\ref{sec:grid}), and the remaining seven are \textbf{[TO BE ADDED]}. We state clearly throughout which claims rest on which phase.
+\paragraph{Status of the study.} The study has two phases. Phase 1, the two anchor regimes (Replace and Accumulate-All, both unfiltered), is complete and reported in Section~\ref{sec:phase1results}. Phase 2, the full buffer $\times$ filter grid with compute matched across conditions, is specified in Section~\ref{sec:method}. Seven of the 14 conditions have been run under the matched protocol with seed 42 (Replace, Accumulate-All, Sliding Window and Real Anchor + Window without a filter, and Sliding Window with the verifier, perplexity and self-consistency filters; Section~\ref{sec:grid}). The remaining seven (the Reservoir with all four filters, and the Real Anchor with the three filters) have not been run and are not reported in this version. In addition, the Sliding Window with and without the verifier was repeated on seeds 43 and 44 (Section~\ref{sec:seeds}), and two follow-up controls, a random admission filter and a perplexity filter with a fixed admission rate, were run on seed 42 (Section~\ref{sec:controls}). We state clearly throughout which claims rest on which phase.
 
 Our paper makes the following contributions:
 \begin{itemize}
     \item We specify a unified two-dimensional experimental framework crossing five buffer retention policies with four admission filter criteria for LLM fine-tuning, evaluated on GSM8K using Qwen2.5-0.5B-Instruct with LoRA, with the number of optimisation steps held fixed across all conditions.
     \item In Phase 1, we find that under recursive LoRA fine-tuning, accumulating all data delays collapse (from generation 4 to generation 7) but does not prevent it. This differs from the bounded test error reported by \citet{gerstgrasser2024} in their settings, and we discuss candidate explanations and the limits of a single-seed result.
     \item We show that training loss on self-generated data is a misleading indicator of capability, and that collapse in this setting lengthens responses through a termination failure, contrary to the expectation that collapsing models produce shorter output.
-    \item \textbf{[FILL IN AFTER PHASE 2]} We show that [key finding on buffer $\times$ filter interaction, e.g.\ ``filtering significantly slows collapse under small buffer budgets, but does not fully substitute for retention above a critical budget threshold''].
-    \item \textbf{[FILL IN AFTER PHASE 2]} We show that [key finding on filter type, e.g.\ ``verifier-based admission filtering outperforms self-consistency and perplexity filters across all buffer conditions, with the gap widening as buffer size decreases''].
+    \item In Phase 2, with optimisation steps matched, we find that an admission filter on a small buffer prevented collapse over 10 generations where no unfiltered buffer did, including Accumulate-All with eight times the data. The result for the verifier repeated on three seeds.
+    \item We find that selection, not the volume of data removed, drives the benefit: a random filter admitting about as many samples as the perplexity filter still collapsed. A perplexity filter with a fixed admission rate, using no labels at all, did not collapse in 10 generations, although it declined steadily. At one seed we could not separate the verifier, perplexity and self-consistency filters from one another.
     \item We report three collapse metrics (task accuracy, output diversity and response length), mapped to the taxonomy of \citet{schaeffer2025}, making our results comparable to prior work regardless of which definition of collapse a reader adopts.
 \end{itemize}
 
@@ -188,6 +188,7 @@ We say a run has \textit{collapsed} at the first generation whose accuracy falls
 \paragraph{Amendments before Phase 2.} After Phase 1 and before any Phase 2 run, we changed the protocol relative to the original design document in the following ways, in response to what Phase 1 showed. (i) Training length is now a fixed number of optimisation steps instead of a fixed number of epochs. (ii) The evaluation set is the first 500 test questions instead of 200, to reduce evaluation noise. (iii) Filter admission counts are calibrated to the verifier's count at each generation. (iv) The reservoir budget is 22,419 rather than 7,473, so that it matches the $W=3$ window. (v) The pilot uses a single seed and 10 generations rather than 3 seeds and 15 generations, with additional seeds spent only on conditions that separate. Phase 1 results are not directly comparable with Phase 2 results because of (i) and (ii).
 
 \paragraph{Changes during Phase 2.} Sampling dominated the cost of the first Phase 2 condition (about 28 of 43 minutes per generation), so after Replace was complete we raised the generation batch from 64 questions to 512 sequences per batch for all later conditions. This changes only how many sequences are sampled in parallel, not the sampling distribution, but it changes the random number stream, so conditions are not bit-for-bit comparable with Replace at the sample level. % VERIFY: no other differences, e.g. rerun one generation of Replace with the new batch size to confirm similar accuracy.
+\paragraph{Additions after the first seven conditions.} Two further steps were not in the original plan and were added after seeing the first seven Phase 2 results; they should be read as follow-ups, not as tests of the stated hypotheses. (i) Two control conditions on the $W=3$ Sliding Window: a \textit{random} filter that admits a fixed 40\% of samples chosen uniformly at random (seeded per generation), and a \textit{fixed-rate perplexity} filter that admits the lowest-perplexity 50\% of samples. Neither uses the gold answers in any way. The 40\% rate was chosen to be close to the 38 to 40\% that the calibrated perplexity filter admitted at seed 42. (ii) Seeds 43 and 44 for the Sliding Window with no filter and with the verifier, chosen because they were the clearest pair to test for repeatability. These runs used a different rented RTX 4090 host with a faster CPU. Before each set of runs we re-ran the first two Replace generations of seed 42 on the new host and obtained 0.262 and 0.206 against the original 0.260 and 0.214, which is within evaluation noise.
 We also note that the Phase 2 G0 model gives much shorter responses than the Phase 1 G0 model (51 versus 95.5 words on the probe set). Phase 1 G0 was trained in a different software environment (Section~\ref{sec:deviations}), which we suspect but have not verified to be the cause.
 
 \section{Results}
@@ -340,27 +341,106 @@ Seven of the 14 conditions have been run under the same protocol (seed 42, 10 ge
 
 \paragraph{Qualitative signatures.} Without a filter, responses lengthen as accuracy falls (Sliding Window from 50.9 to 92.1 words, Real Anchor + Window to 74.6, Accumulate-All to 69.9), as in Phase 1. With a filter, length stays near the G0 value (46.8 to 60.7 words). Diversity is noisy on a 50-question probe and does not separate the conditions before G8.
 
-\paragraph{Important caveat on the filters.} The perplexity and self-consistency filters are calibrated to admit exactly as many samples as the verifier would, which requires knowing how many of the model's answers are correct. The gold answers are used only to set that count, not to select samples, but the count is a form of label information that a deployed pipeline would not have. These results therefore show that the selection rules work well when given the right admission rate. They do not show that the filters work with an admission rate chosen without labels, which is the practical case, and we have not tested it.
+\paragraph{Important caveat on the filters.} The perplexity and self-consistency filters are calibrated to admit exactly as many samples as the verifier would, which requires knowing how many of the model's answers are correct. The gold answers are used only to set that count, not to select samples, but the count is a form of label information that a deployed pipeline would not have. These results therefore show that the selection rules work well when given the right admission rate. Section~\ref{sec:controls} reports a first test of a perplexity filter whose rate is fixed without labels.
 
-\paragraph{What these seven runs say about the hypotheses.} \textbf{H2 (Filter)} is supported: at the same buffer, each of the three filters prevented collapse in 10 generations, while no filter did not, although we cannot rank the filters against each other. \textbf{H4 (Substitution)} is supported: a strong filter with a small buffer outperformed Accumulate-All with no filter by a wide margin. \textbf{H1 (Buffer)} is only weakly supported and \textbf{H5 (Origin)} only very weakly, for the reasons above. \textbf{H3 (Interaction)} cannot be assessed: it needs the filters on buffers other than the Sliding Window. All of the above is from a single seed and should be treated as a pilot result.
+\paragraph{What these seven runs say about the hypotheses.} \textbf{H2 (Filter)} is supported: at the same buffer, each of the three filters prevented collapse in 10 generations, while no filter did not, although we cannot rank the filters against each other. \textbf{H4 (Substitution)} is supported: a strong filter with a small buffer outperformed Accumulate-All with no filter by a wide margin. \textbf{H1 (Buffer)} is only weakly supported and \textbf{H5 (Origin)} only very weakly, for the reasons above. \textbf{H3 (Interaction)} cannot be assessed: it needs the filters on buffers other than the Sliding Window. All of the above is from seed 42; Section~\ref{sec:seeds} repeats the central comparison on two more seeds.
+
+\subsection{Phase 2: Repeats on Seeds 43 and 44}
+\label{sec:seeds}
+Table~\ref{tab:seeds} repeats the Sliding Window ($W=3$) with no filter and with the verifier on seeds 43 and 44. Each seed has its own G0 model, and its collapse threshold is half of its own G0 accuracy.
+
+\begin{table}[h]
+    \centering
+    \small
+    \begin{tabular}{c|ccc|ccc}
+        \hline
+        & \multicolumn{3}{c|}{Window, no filter} & \multicolumn{3}{c}{Window + verifier} \\
+        Gen & s42 & s43 & s44 & s42 & s43 & s44 \\
+        \hline
+        0  & 0.284 & 0.262 & 0.290 & 0.284 & 0.262 & 0.290 \\
+        1  & 0.262 & 0.248 & 0.252 & 0.310 & 0.298 & 0.288 \\
+        2  & 0.200 & 0.198 & 0.240 & 0.298 & 0.304 & 0.316 \\
+        3  & 0.168 & 0.222 & 0.176 & 0.310 & 0.272 & 0.274 \\
+        4  & \textbf{0.120} & 0.148 & 0.166 & 0.298 & 0.284 & 0.286 \\
+        5  & 0.126 & \textbf{0.116} & \textbf{0.136} & 0.272 & 0.294 & 0.288 \\
+        6  & 0.098 & 0.088 & 0.104 & 0.276 & 0.246 & 0.290 \\
+        7  & 0.044 & 0.054 & 0.072 & 0.264 & 0.258 & 0.284 \\
+        8  & 0.034 & 0.036 & 0.048 & 0.272 & 0.246 & 0.260 \\
+        9  & 0.026 & 0.036 & 0.026 & 0.274 & 0.236 & 0.258 \\
+        10 & 0.020 & 0.024 & 0.028 & 0.244 & 0.236 & 0.250 \\
+        \hline
+        Threshold & 0.142 & 0.131 & 0.145 & 0.142 & 0.131 & 0.145 \\
+        GTC & 4 & 5 & 5 & cens. & cens. & cens. \\
+        \hline
+    \end{tabular}
+    \caption{Test accuracy for the Sliding Window ($W=3$) with and without the verifier on three seeds (500 test questions, 936 optimisation steps per generation). Bold marks the first generation below each seed's threshold. Cens.\ means the run never crossed it.}
+    \label{tab:seeds}
+\end{table}
+
+The central comparison repeats. All three unfiltered runs collapse (at G4, G5 and G5) and end at 0.020 to 0.028; none of the verifier runs collapses, and they end at 0.236 to 0.250. The mean G10 accuracies are 0.024 and 0.243. The spread between seeds at G10 is under 0.02 in both conditions, against a gap of about 0.22 between them. G0 itself varies by seed from 0.262 to 0.290, which gives a sense of the noise from seed alone. In all three verifier runs accuracy first rises above G0 and then drifts down slowly from about G5, ending 0.03 to 0.06 below its peak, so we cannot rule out collapse over a much longer horizon.
+
+\subsection{Phase 2: Random and Fixed-Rate Controls}
+\label{sec:controls}
+Two questions are left open by the grid. First, does a filter help by selecting better samples, or simply by admitting fewer of them, so that each generation's synthetic data makes up less of the training signal? Second, does the perplexity filter still work when its admission rate is set without labels? Table~\ref{tab:controls} compares two controls (Section~\ref{sec:deviations}) with the unfiltered and calibrated-perplexity runs on the same window (seed 42).
+
+\begin{table}[h]
+    \centering
+    \small
+    \begin{tabular}{c|cccc}
+        \hline
+        Gen & No filter & Random 40\% & Perplexity 50\% & Perplexity, calibrated \\
+        \hline
+        0  & 0.284 & 0.284 & 0.284 & 0.284 \\
+        1  & 0.262 & 0.270 & 0.300 & 0.290 \\
+        2  & 0.200 & 0.214 & 0.280 & 0.284 \\
+        3  & 0.168 & 0.212 & 0.278 & 0.282 \\
+        4  & \textbf{0.120} & 0.212 & 0.248 & 0.298 \\
+        5  & 0.126 & 0.210 & 0.252 & 0.274 \\
+        6  & 0.098 & 0.150 & 0.236 & 0.294 \\
+        7  & 0.044 & \textbf{0.130} & 0.224 & 0.288 \\
+        8  & 0.034 & 0.112 & 0.220 & 0.292 \\
+        9  & 0.026 & 0.108 & 0.222 & 0.286 \\
+        10 & 0.020 & 0.068 & 0.194 & 0.268 \\
+        \hline
+        Admitted per gen. & 7,473 & 2,989 & 3,736 & 2,859--3,022 \\
+        Admitted correct & 3--39\% & 15--40\% & 46--53\% & 56--58\% \\
+        Words G10 & 92.1 & 61.3 & 48.0 & 46.8 \\
+        \hline
+    \end{tabular}
+    \caption{Sliding Window ($W=3$), seed 42, with no filter, a random filter admitting 40\% of samples, a perplexity filter admitting the lowest-perplexity 50\%, and the perplexity filter calibrated to the verifier's count. Bold marks the first generation below the threshold of 0.142. Admitted correct is the share of admitted samples whose answer matches the gold answer, over generations 1 to 10.}
+    \label{tab:controls}
+\end{table}
+
+\paragraph{Selection, not volume, does most of the work.} The random filter admits 2,989 samples per generation, about as many as the calibrated perplexity filter, and its admitted set is about as often correct as the raw samples. It delays collapse from G4 to G7 compared with no filter and ends at 0.068, far below the calibrated perplexity run at 0.268. Admitting less synthetic data therefore helps a little, but most of the filter benefit comes from which samples are chosen.
+
+\paragraph{A perplexity filter with no labels helped, but did not hold accuracy flat.} Admitting the lowest-perplexity 50\% uses no label information. This run never crossed the threshold in 10 generations and ended at 0.194, against 0.020 with no filter. Unlike the calibrated run, it declined steadily from G1 (0.300) to G10 (0.194), and on that trend it would probably cross the threshold within a few more generations. Two things differ between this run and the calibrated one: it admits more samples (3,736 against about 2,900) and its admitted set is less often correct (46 to 53\% against 56 to 58\%). We cannot tell from these runs whether the stricter rate helped through admitting less data, through higher purity, or both. Both controls are single runs on one seed.
 
 \section{Discussion}
-\textbf{[TO BE COMPLETED AFTER PHASE 2 RUNS.]}
+\paragraph{What is admitted matters more than how much is kept.} Under matched compute, every unfiltered buffer collapsed, including Accumulate-All with 82,203 examples, while each of three filters on a window of fewer than 10,500 examples kept accuracy near its starting level for 10 generations. On the question in our title, then, better filters beat bigger buffers in this setting, and by a wide margin. The random control shows that this is not because filters simply admit less synthetic data.
+
+\paragraph{Why Accumulate-All did not bound the error.} \citet{gerstgrasser2024} report bounded test error when all data are accumulated. With a fixed number of optimisation steps (936 steps of 16 examples, about 15,000 examples per generation), a growing pool means each example, real ones included, is seen less often: by G10 the real data are 9\% of the Accumulate-All pool. Accumulation under a fixed compute budget therefore dilutes the real data, and the steady decline we observe is consistent with that dilution. Other differences (LoRA rather than full fine-tuning, a 0.5B model, a reasoning task scored by exact match) may also matter, and we have not separated them.
+
+\paragraph{Why might a fluency filter work?} The perplexity filter admits sets that are only 46 to 58\% correct yet prevents or slows collapse, so its benefit cannot be only that it trains on correct answers. One candidate explanation, which we have not tested, comes from the failure mode we see in this setting: unfiltered collapse lengthens responses, consistent with a failure to terminate (Section~\ref{sec:phase1results}). Low-perplexity samples are likely to be short and well formed, and the perplexity runs keep response length near the G0 value (47 to 48 words) while the unfiltered and random runs grow to 61 to 92 words. If so, a perplexity filter would screen out the samples that carry the termination failure forward. Checking this needs an analysis of what each filter admits, which we leave for future work.
+
+\paragraph{Practical reading.} A verifier is available only for checkable tasks, but the fixed-rate perplexity result suggests that a cheap, label-free filter already removes much of the damage. Its steady decline, however, means a label-free filter should not be assumed to hold indefinitely, and the admission rate is a choice that matters. Because the grid is incomplete, we cannot yet say whether filters help more on smaller buffers (H3) or whether the result holds on the Reservoir and Real Anchor buffers.
 
 \subsection{Limitations}
 \begin{itemize}
-    \item \textbf{Single seed.} All Phase 1 results come from one seed, so we cannot report variance across runs, and the generation at which each regime crosses the collapse threshold should be treated as approximate.
+    \item \textbf{Few seeds.} All Phase 1 results and most Phase 2 results come from one seed (42). Only the Sliding Window with and without the verifier has been repeated (seeds 43 and 44). Differences of one or two generations in collapse timing, the ranking of the three filters, and both controls rest on one run each and should be treated as approximate.
+    \item \textbf{Incomplete grid.} Seven of the 14 Phase 2 conditions have not been run, so H3 (Interaction) is untested and the filter results are shown only for the Sliding Window.
+    \item \textbf{Follow-ups chosen after seeing results.} The random and fixed-rate controls and the choice of conditions to repeat were decided after the first seven Phase 2 runs, not stated in advance.
+    \item \textbf{Short horizon.} Ten generations is enough to show that unfiltered buffers collapse, but the filtered runs drift down slowly, and we cannot say whether they would collapse over a longer horizon.
     \item \textbf{Evaluation noise.} Phase 1 accuracy is measured on 200 questions with one sampled response each. The standard error is approximately 0.03 at the G0 accuracy of 0.29 and 0.02 at an accuracy of 0.10, which is comparable to many single-generation changes we observe. Phase 2 uses 500 questions, which reduces but does not remove this.
     \item \textbf{Unmatched compute in Phase 1.} Part of Accumulate-All's Phase 1 advantage may reflect extra optimisation steps rather than retention. Phase 2 removes this confound.
     \item \textbf{Answer extraction.} The last-number fallback assigns an answer to truncated or malformed responses, which may slightly inflate late-generation accuracy, and decimal answers are truncated to their integer part.
     \item \textbf{Configuration changes.} Batch configuration, gradient checkpointing, hardware and software versions changed during the Phase 1 runs (Section~\ref{sec:deviations}), and these changes coincide with the late-run drop in diversity.
     \item \textbf{Scope.} We study one small model (0.5B parameters), one task (GSM8K), LoRA fine-tuning rather than full fine-tuning or pretraining, and 10 generations. The results may not transfer to larger models, open-ended generation tasks, or pretraining-scale recursion.
     \item \textbf{Diversity metric.} Our diversity measure counts unique final answers across 50 different questions. It is high for a model that answers randomly as well as for one that answers correctly, so it is only a weak indicator of mode collapse. A per-question measure (several samples to the same question) would be more informative.
-    \item \textbf{Calibration uses gold answers.} The Perplexity and Self-Consistency filters are calibrated to the verifier's count, which uses gold answers to set how many samples to admit. This is appropriate for a controlled comparison but would not be available in a deployment without labels.
+    \item \textbf{Calibration uses gold answers.} The Perplexity and Self-Consistency filters are calibrated to the verifier's count, which uses gold answers to set how many samples to admit. This is appropriate for a controlled comparison but would not be available in a deployment without labels. The fixed-rate perplexity control removes this dependence, but at one rate and one seed only.
 \end{itemize}
 
 \section{Conclusion}
-\textbf{[TO BE COMPLETED AFTER PHASE 2 RUNS.]}
+We studied recursive LoRA fine-tuning of a small model on GSM8K, crossing buffer retention policies with admission filters under a fixed compute budget. Without a filter, every buffer we tried collapsed within 10 generations, and keeping all data only delayed collapse by two generations. With a filter on a small window, accuracy stayed near its starting level for 10 generations, and for the verifier this held on three seeds. A random filter with a similar admission rate did not prevent collapse, so the benefit comes from selection rather than from admitting less, and a perplexity filter with a fixed rate and no labels helped substantially, though it declined. Under a bounded budget, then, spending effort on what to admit appears more effective than spending storage on what to keep. The open questions are whether this holds on the remaining buffers and over longer horizons, and why a fluency filter that admits many wrong answers works as well as it does.
 
 \bibliographystyle{plainnat}
 \bibliography{references}
