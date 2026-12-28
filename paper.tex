@@ -2,6 +2,10 @@
 \usepackage{graphicx} % Required for inserting images
 \usepackage{subscript}
 \usepackage{natbib}
+\usepackage{float}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit}
+\graphicspath{{figures/}}
 
 \title{Do Better Filters Beat Bigger Buffers? Practical Model Collapse Mitigation in Recursive LLM Fine-Tuning}
 \author{Jun Long Ng}
@@ -114,10 +118,58 @@ Training uses an effective batch size of 16, a learning rate of $2\times10^{-4}$
 
 \begin{figure}
     \centering
-    \IfFileExists{recursive_training_loop.png}{\includegraphics[width=0.75\linewidth]{recursive_training_loop.png}}{\fbox{\parbox{0.6\linewidth}{\centering [Figure 1 placeholder: add recursive\_training\_loop.png]}}}
-    \caption{Training loop with admission filter and buffer policy.}
+    \resizebox{\linewidth}{!}{%
+    \begin{tikzpicture}[
+        node distance=6mm and 7mm,
+        box/.style={draw, rounded corners=2pt, align=center, font=\footnotesize, minimum height=10mm, text width=21mm},
+        data/.style={box, fill=gray!10},
+        arr/.style={-{Stealth[length=2mm]}, thick}]
+      \node[data] (real) {Real data $D_0$\\(7,473 GSM8K)};
+      \node[box, right=of real] (model) {Model $M_t$\\(base + LoRA)};
+      \node[box, right=of model] (gen) {Sample answers\\to train questions};
+      \node[box, below=10mm of gen] (filter) {Admission filter\\(none, perplexity,\\self-cons., verifier)};
+      \node[box, left=of filter] (buffer) {Buffer policy\\(Replace, Window,\\Anchor, Reservoir,\\Accumulate-All)};
+      \node[box, left=of buffer] (train) {Train fresh adapter\\936 steps $\rightarrow M_{t+1}$};
+      \node[box, above=6mm of gen, text width=24mm, fill=gray!10] (eval) {Evaluate: accuracy,\\diversity, length};
+      \draw[arr] (real) -- node[above, font=\scriptsize]{G0} (model);
+      \draw[arr] (model) -- (gen);
+      \draw[arr] (gen) -- node[right, font=\scriptsize]{candidates} (filter);
+      \draw[arr] (filter) -- node[above, font=\scriptsize]{admitted} (buffer);
+      \draw[arr] (buffer) -- node[above, font=\scriptsize]{training set} (train);
+      \draw[arr] (train) -- node[left, font=\scriptsize]{$t \leftarrow t+1$} (model);
+      \draw[arr, dashed] (real.south) |- (buffer.west) node[pos=0.25, left, font=\scriptsize, align=right]{Anchor,\\Reservoir,\\Accum.};
+      \draw[arr, dashed] (model.north) |- (eval.west);
+    \end{tikzpicture}}
+    \caption{One generation of the recursive loop. The model samples answers to the 7,473 training questions, the admission filter keeps a subset, the buffer policy combines it with retained data (the real data $D_0$ only for the policies that keep it), and a fresh LoRA adapter is trained for a fixed 936 steps. Each generation's model is evaluated on held-out test questions.}
     \label{fig:method}
 \end{figure}
+
+\begin{table}[H]
+    \centering
+    \small
+    \begin{tabular}{ll}
+        \hline
+        Setting & Value \\
+        \hline
+        Base model & Qwen2.5-0.5B-Instruct \\
+        LoRA & rank 16, $\alpha = 32$, dropout 0.05, attention and MLP projections \\
+        Adapter & re-initialised every generation \\
+        Optimisation & effective batch 16, learning rate $2\times10^{-4}$, cosine, 5\% warmup \\
+        Training length & Phase 1: 2 epochs; Phase 2: 936 steps per generation \\
+        Sequence length, precision & 512 tokens, bfloat16 \\
+        Sampling & temperature 0.7, top-p 0.9, up to 256 new tokens \\
+        Generations & G0 to G10 \\
+        Evaluation & first 200 (Phase 1) or 500 (Phase 2) GSM8K test questions \\
+        Probe set & first 50 GSM8K training questions (diversity, length) \\
+        Window and reservoir & $W = 3$; reservoir budget 22,419 examples \\
+        Self-consistency & 5 samples per question \\
+        Seeds & 42 (all conditions); 43 and 44 (Sliding Window, none and verifier) \\
+        Hardware & RTX 3070 and RTX 4090 (Phase 1); rented RTX 4090 (Phase 2) \\
+        \hline
+    \end{tabular}
+    \caption{Experimental settings.}
+    \label{tab:settings}
+\end{table}
 
 Synthetic data and evaluation responses are sampled with temperature 0.7, top-p 0.9 and up to 256 new tokens. Evaluation uses sampling rather than greedy decoding, so measured accuracy is stochastic even for a fixed adapter.
 
@@ -221,9 +273,16 @@ Table~\ref{tab:accuracy} reports task accuracy for the two anchor regimes in Pha
     \label{tab:accuracy}
 \end{table}
 
-Replace declines at every generation without exception and crosses the collapse threshold at G4, reaching 0.010 (3\% of baseline) by G10. Accumulate-All declines more slowly and crosses the threshold at G7, three generations later. At every generation from G1 onward, Accumulate-All is more accurate than Replace, and the gap widens through the middle of the run (0.125 vs.\ 0.055 at G5; 0.135 vs.\ 0.045 at G6).
+Replace declines at every generation without exception and crosses the collapse threshold at G4, reaching 0.010 (3\% of baseline) by G10. Accumulate-All declines more slowly and crosses the threshold at G7, three generations later (Figure~\ref{fig:phase1}). At every generation from G1 onward, Accumulate-All is more accurate than Replace, and the gap widens through the middle of the run (0.125 vs.\ 0.055 at G5; 0.135 vs.\ 0.045 at G6).
 
 However, Accumulate-All does not remain bounded. Its accuracy falls to between 0.060 and 0.100 over G7 to G10, well below the collapse threshold. Its trajectory is non-monotonic in the late generations (for example $+0.040$ from G9 to G10), but with 200 questions the standard error of a single accuracy estimate is roughly 0.02 at these levels, so we do not interpret individual increases as recovery. In our fine-tuning setting, therefore, accumulating all real and synthetic data delays collapse but does not prevent it, in contrast to the bounded test error reported by \citet{gerstgrasser2024} in their settings. Candidate explanations, which this single-seed experiment cannot separate, are: fine-tuning from a pretrained model rather than training from scratch; the real-data share of the Accumulate-All training set shrinking from 50\% at G1 to 9\% at G10 (7,473 of 82,203 examples); unmatched compute; and evaluation noise.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.62\linewidth]{phase1_accuracy.pdf}
+    \caption{Phase 1 accuracy by generation. The dashed line is the collapse threshold (50\% of G0). Compute is not matched: Accumulate-All receives more optimisation steps at every generation after G0.}
+    \label{fig:phase1}
+\end{figure}
 
 \subsection{Phase 1: Training Loss Is a Misleading Signal}
 Under Replace, the final training loss on each generation's own synthetic data follows a U-shape. It falls from 0.321 at G0 to a minimum of 0.180 at G2, with token-level accuracy on the training data above 95\% at G2 and G3, then rises in every subsequent generation to 0.629 at G10. The checkpoints with the lowest training loss (G2 and G3, at 66\% and 52\% of baseline accuracy) are therefore already close to the collapse threshold. Under Accumulate-All, whose training set always contains the real data, training loss stays comparatively flat (0.200 to 0.281 across G1 to G10). A practitioner monitoring only training loss on self-generated data would select exactly the checkpoints at which task competence is falling fastest.
@@ -279,11 +338,25 @@ Table~\ref{tab:replace2} reports the Replace condition re-run under the Phase 2 
     \label{tab:replace2}
 \end{table}
 
-The qualitative picture from Phase 1 is reproduced. Accuracy declines at every generation. Training loss on the model's own output is again U-shaped, with a minimum at G2 to G3 (0.222), by which point accuracy is already at 56 to 75\% of baseline, and then rises to 0.523 at G10. Diversity stays between 0.78 and 0.88 through G7 and falls only in the last three generations (0.72, 0.71, 0.63), as in Phase 1. Mean response length again rises as accuracy falls (from 50.9 to a peak of 73.7 words at G8), although from a lower starting level than in Phase 1.
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\linewidth]{phase2_replace_loss.pdf}
+    \caption{Phase 2 Replace (seed 42). Left: test accuracy. Right: final training loss on the model's own samples. The loss is lowest at G2 to G3, when accuracy is already falling, and then rises.}
+    \label{fig:replaceloss}
+\end{figure}
+
+The qualitative picture from Phase 1 is reproduced (Figure~\ref{fig:replaceloss}). Accuracy declines at every generation. Training loss on the model's own output is again U-shaped, with a minimum at G2 to G3 (0.222), by which point accuracy is already at 56 to 75\% of baseline, and then rises to 0.523 at G10. Diversity stays between 0.78 and 0.88 through G7 and falls only in the last three generations (0.72, 0.71, 0.63), as in Phase 1. Mean response length again rises as accuracy falls (from 50.9 to a peak of 73.7 words at G8), although from a lower starting level than in Phase 1.
 
 \subsection{Phase 2: Buffer $\times$ Filter Grid (partial)}
 \label{sec:grid}
-Seven of the 14 conditions have been run under the same protocol (seed 42, 10 generations, 936 optimisation steps per generation, 500 test questions): Replace (Section~\ref{sec:phase2results}), Accumulate-All, Sliding Window ($W=3$) and Real Anchor + Window ($W=3$), each with no filter, and Sliding Window with each of the verifier, perplexity and self-consistency filters. The remaining seven conditions (the Reservoir with each filter, the Real Anchor with the three filters, and the perplexity, self-consistency and verifier filters on the buffers not yet run) have not been run. Table~\ref{tab:grid7} gives accuracy for all seven and Table~\ref{tab:gtc7} summarises them.
+Seven of the 14 conditions have been run under the same protocol (seed 42, 10 generations, 936 optimisation steps per generation, 500 test questions): Replace (Section~\ref{sec:phase2results}), Accumulate-All, Sliding Window ($W=3$) and Real Anchor + Window ($W=3$), each with no filter, and Sliding Window with each of the verifier, perplexity and self-consistency filters. The remaining seven conditions (the Reservoir with each filter, the Real Anchor with the three filters, and the perplexity, self-consistency and verifier filters on the buffers not yet run) have not been run. Table~\ref{tab:grid7} gives accuracy for all seven, Figure~\ref{fig:grid} plots it, and Table~\ref{tab:gtc7} summarises them.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{phase2_grid.pdf}
+    \caption{Phase 2 accuracy by generation (seed 42, 500 test questions, 936 steps per generation). Left: the four unfiltered buffers, all of which cross the collapse threshold. Right: the Sliding Window ($W=3$) with each filter, none of which does; the dotted line is the same window with no filter.}
+    \label{fig:grid}
+\end{figure}
 
 \begin{table}[h]
     \centering
@@ -313,21 +386,22 @@ Seven of the 14 conditions have been run under the same protocol (seed 42, 10 ge
 
 \begin{table}[h]
     \centering
-    \small
+    \footnotesize
+    \setlength{\tabcolsep}{4pt}
     \begin{tabular}{l|ccccc}
         \hline
-        Condition & GTC & Acc.\ G10 & Div.\ G10 & Words G10 & Train size G10 \\
+        Condition & GTC & Acc.\ G10 & Div.\ G10 & Words G10 & Train G10 \\
         \hline
         Replace, no filter & 4 & 0.014 & 0.63 & 61.6 & 7,473 \\
-        Sliding Window, no filter & 4 & 0.020 & 0.76 & 92.1 & 22,419 \\
-        Real Anchor + Window, no filter & 5 & 0.024 & 0.72 & 74.6 & 29,892 \\
+        Window, no filter & 4 & 0.020 & 0.76 & 92.1 & 22,419 \\
+        Anchor + Window, no filter & 5 & 0.024 & 0.72 & 74.6 & 29,892 \\
         Accumulate-All, no filter & 6 & 0.102 & 0.88 & 69.9 & 82,203 \\
-        Sliding Window + verifier & censored & 0.244 & 0.96 & 60.7 & 10,217 \\
-        Sliding Window + perplexity & censored & 0.268 & 0.84 & 46.8 & 8,627 \\
-        Sliding Window + self-consistency & censored & 0.240 & 0.88 & 50.1 & 8,952 \\
+        Window + verifier & censored & 0.244 & 0.96 & 60.7 & 10,217 \\
+        Window + perplexity & censored & 0.268 & 0.84 & 46.8 & 8,627 \\
+        Window + self-consistency & censored & 0.240 & 0.88 & 50.1 & 8,952 \\
         \hline
     \end{tabular}
-    \caption{Generations-to-collapse (GTC) and G10 summary for the seven completed conditions. Censored means the run never crossed the threshold in 10 generations. Train size is the number of examples in the G10 training set, which was trained for the same 936 steps in every condition.}
+    \caption{Generations-to-collapse (GTC) and G10 summary for the seven completed conditions. Censored means the run never crossed the threshold in 10 generations. Train G10 is the number of examples in the G10 training set, which was trained for the same 936 steps in every condition. Window and Anchor + Window are Sliding Window and Real Anchor + Window, both with $W=3$.}
     \label{tab:gtc7}
 \end{table}
 
@@ -377,7 +451,14 @@ Table~\ref{tab:seeds} repeats the Sliding Window ($W=3$) with no filter and with
     \label{tab:seeds}
 \end{table}
 
-The central comparison repeats. All three unfiltered runs collapse (at G4, G5 and G5) and end at 0.020 to 0.028; none of the verifier runs collapses, and they end at 0.236 to 0.250. The mean G10 accuracies are 0.024 and 0.243. The spread between seeds at G10 is under 0.02 in both conditions, against a gap of about 0.22 between them. G0 itself varies by seed from 0.262 to 0.290, which gives a sense of the noise from seed alone. In all three verifier runs accuracy first rises above G0 and then drifts down slowly from about G5, ending 0.03 to 0.06 below its peak, so we cannot rule out collapse over a much longer horizon.
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.62\linewidth]{phase2_seeds.pdf}
+    \caption{Sliding Window ($W=3$) with and without the verifier on seeds 42, 43 and 44. Lines are the mean over seeds and shaded bands span the lowest to the highest seed.}
+    \label{fig:seeds}
+\end{figure}
+
+The central comparison repeats (Figure~\ref{fig:seeds}). All three unfiltered runs collapse (at G4, G5 and G5) and end at 0.020 to 0.028; none of the verifier runs collapses, and they end at 0.236 to 0.250. The mean G10 accuracies are 0.024 and 0.243. The spread between seeds at G10 is under 0.02 in both conditions, against a gap of about 0.22 between them. G0 itself varies by seed from 0.262 to 0.290, which gives a sense of the noise from seed alone. In all three verifier runs accuracy first rises above G0 and then drifts down slowly from about G5, ending 0.03 to 0.06 below its peak, so we cannot rule out collapse over a much longer horizon.
 
 \subsection{Phase 2: Random and Fixed-Rate Controls}
 \label{sec:controls}
@@ -385,10 +466,11 @@ Two questions are left open by the grid. First, does a filter help by selecting 
 
 \begin{table}[h]
     \centering
-    \small
+    \footnotesize
+    \setlength{\tabcolsep}{4pt}
     \begin{tabular}{c|cccc}
         \hline
-        Gen & No filter & Random 40\% & Perplexity 50\% & Perplexity, calibrated \\
+        Gen & No filter & Random 40\% & Perp.\ 50\% & Perp.\ calibrated \\
         \hline
         0  & 0.284 & 0.284 & 0.284 & 0.284 \\
         1  & 0.262 & 0.270 & 0.300 & 0.290 \\
@@ -411,11 +493,38 @@ Two questions are left open by the grid. First, does a filter help by selecting 
     \label{tab:controls}
 \end{table}
 
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{phase2_controls.pdf}
+    \caption{Controls on the Sliding Window ($W=3$), seed 42. Left: accuracy. Right: mean response length on the probe set. The random filter delays collapse but does not prevent it; the fixed-rate perplexity filter declines without crossing the threshold. Runs that keep accuracy also keep answers short.}
+    \label{fig:controls}
+\end{figure}
+
 \paragraph{Selection, not volume, does most of the work.} The random filter admits 2,989 samples per generation, about as many as the calibrated perplexity filter, and its admitted set is about as often correct as the raw samples. It delays collapse from G4 to G7 compared with no filter and ends at 0.068, far below the calibrated perplexity run at 0.268. Admitting less synthetic data therefore helps a little, but most of the filter benefit comes from which samples are chosen.
 
 \paragraph{A perplexity filter with no labels helped, but did not hold accuracy flat.} Admitting the lowest-perplexity 50\% uses no label information. This run never crossed the threshold in 10 generations and ended at 0.194, against 0.020 with no filter. Unlike the calibrated run, it declined steadily from G1 (0.300) to G10 (0.194), and on that trend it would probably cross the threshold within a few more generations. Two things differ between this run and the calibrated one: it admits more samples (3,736 against about 2,900) and its admitted set is less often correct (46 to 53\% against 56 to 58\%). We cannot tell from these runs whether the stricter rate helped through admitting less data, through higher purity, or both. Both controls are single runs on one seed.
 
 \section{Discussion}
+Table~\ref{tab:hyp} summarises the evidence for each hypothesis stated in Section~\ref{sec:method}.
+
+\begin{table}[H]
+    \centering
+    \small
+    \begin{tabular}{l|p{0.52\linewidth}|l}
+        \hline
+        Hypothesis & Evidence & Verdict \\
+        \hline
+        H1 Buffer & Collapse at G4 (Replace, Window), G5 (Anchor), G6 (Accumulate-All); one seed & Weak \\
+        H2 Filter & All three filters avoid collapse on the window; no filter collapses on 3 of 3 seeds & Supported \\
+        H3 Interaction & Needs filters on other buffers, not yet run & Untested \\
+        H4 Substitution & Filtered window (under 10,500 examples) ends at 0.24 to 0.27; Accumulate-All (82,203) at 0.10 & Supported \\
+        H5 Origin & Anchor collapses one generation later than the plain window; one seed & Very weak \\
+        \hline
+    \end{tabular}
+    \caption{Summary of the hypotheses. Seed 42 unless stated otherwise.}
+    \label{tab:hyp}
+\end{table}
+
 \paragraph{What is admitted matters more than how much is kept.} Under matched compute, every unfiltered buffer collapsed, including Accumulate-All with 82,203 examples, while each of three filters on a window of fewer than 10,500 examples kept accuracy near its starting level for 10 generations. On the question in our title, then, better filters beat bigger buffers in this setting, and by a wide margin. The random control shows that this is not because filters simply admit less synthetic data.
 
 \paragraph{Why Accumulate-All did not bound the error.} \citet{gerstgrasser2024} report bounded test error when all data are accumulated. With a fixed number of optimisation steps (936 steps of 16 examples, about 15,000 examples per generation), a growing pool means each example, real ones included, is seen less often: by G10 the real data are 9\% of the Accumulate-All pool. Accumulation under a fixed compute budget therefore dilutes the real data, and the steady decline we observe is consistent with that dilution. Other differences (LoRA rather than full fine-tuning, a 0.5B model, a reasoning task scored by exact match) may also matter, and we have not separated them.
