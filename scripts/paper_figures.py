@@ -162,5 +162,24 @@ def fig_controls() -> None:
     save(fig, "phase2_controls")
 
 
+def fig_symbolic() -> None:
+    """Same adapters scored on the 100 original GSM8K questions and on
+    GSM-Symbolic variants of them (scripts/eval_symbolic.py)."""
+    rs = [json.loads(l) for l in open(ROOT / "phase2_results" / "symbolic_eval.jsonl")]
+    g0 = next(r for r in rs if r["generation"] == 0)
+    fig, ax = plt.subplots(figsize=(4.6, 2.8))
+    for cond, lab, col in [("sliding_window_w3_none", "Window, no filter", C[1]),
+                           ("sliding_window_w3_verifier", "Window + verifier", C[0])]:
+        pts = sorted((r["generation"], r) for r in rs if r["run"] == f"{cond}_seed42")
+        x = [0] + [g for g, _ in pts]
+        for key, ls, tag in [("original_acc", "-", "original"), ("symbolic_acc", "--", "GSM-Symbolic")]:
+            ax.plot(x, [g0[key]] + [r[key] for _, r in pts], ls=ls, marker="o", color=col,
+                    label=f"{lab}, {tag}")
+    ax.set_ylim(0, 0.34); ax.set_ylabel("Accuracy"); gen_axis(ax)
+    ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=2, fontsize=7)
+    ax.set_title("Original questions vs GSM-Symbolic variants (seed 42)")
+    save(fig, "phase2_symbolic")
+
+
 if __name__ == "__main__":
-    fig_phase1(); fig_replace_loss(); fig_grid(); fig_seeds(); fig_controls()
+    fig_phase1(); fig_replace_loss(); fig_grid(); fig_seeds(); fig_controls(); fig_symbolic()

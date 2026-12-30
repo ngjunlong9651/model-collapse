@@ -16,7 +16,7 @@
 \maketitle
 
 \begin{abstract}
-Models trained recursively on their own output are known to degrade, but real training pipelines can neither retain all past data nor ignore the quality of what they admit. We study recursive LoRA fine-tuning of Qwen2.5-0.5B-Instruct on GSM8K and cross five buffer retention policies with four admission filters of increasing strength, with compute matched across conditions. In a completed first phase (the two published anchor regimes, one seed, ten recursive generations), we find that accumulating all data delays collapse by three generations but does not prevent it, that training loss on self-generated data is a misleading health signal, and that collapse lengthens rather than shortens responses. In a partial second phase (seven of 14 conditions, ten generations), a filter with a small buffer prevented collapse where unfiltered buffers of up to 82,000 examples did not: Sliding Window plus the verifier, perplexity or self-consistency filter held accuracy at 0.24 to 0.27 against a starting 0.28, whereas Accumulate-All with no filter fell to 0.10 and the other unfiltered buffers to about 0.02. The gap between the verifier and no filter repeated on two further seeds (0.236 to 0.250 against 0.020 to 0.028 at the tenth generation). Two follow-up controls suggest that what is admitted matters more than how much: admitting a random 40\% of samples still collapsed, while admitting the lowest-perplexity 50\%, with no labels used, did not collapse in ten generations but declined steadily.
+Models trained recursively on their own output are known to degrade, but real training pipelines can neither retain all past data nor ignore the quality of what they admit. We study recursive LoRA fine-tuning of Qwen2.5-0.5B-Instruct on GSM8K and cross five buffer retention policies with four admission filters of increasing strength, with compute matched across conditions. In a completed first phase (the two published anchor regimes, one seed, ten recursive generations), we find that accumulating all data delays collapse by three generations but does not prevent it, that training loss on self-generated data is a misleading health signal, and that collapse lengthens rather than shortens responses. In a partial second phase (seven of 14 conditions, ten generations), a filter with a small buffer prevented collapse where unfiltered buffers of up to 82,000 examples did not: Sliding Window plus the verifier, perplexity or self-consistency filter held accuracy at 0.24 to 0.27 against a starting 0.28, whereas Accumulate-All with no filter fell to 0.10 and the other unfiltered buffers to about 0.02. The gap between the verifier and no filter repeated on two further seeds (0.236 to 0.250 against 0.020 to 0.028 at the tenth generation). Two follow-up controls suggest that what is admitted matters more than how much: admitting a random 40\% of samples still collapsed, while admitting the lowest-perplexity 50\%, with no labels used, did not collapse in ten generations but declined steadily. Re-scoring saved adapters on GSM-Symbolic, which changes the names and numbers in GSM8K problems, lowered the starting accuracy by 0.06 but left the collapse pattern unchanged.
 \end{abstract}
 
 \section{Introduction}
@@ -65,6 +65,8 @@ Both works establish that certain forms of filtering help, but each evaluates a 
 \subsection{Self-Improvement and Rejection Sampling Fine-Tuning}
 Our recursive loop is structurally close to a distinct literature on self-improvement through rejection sampling. \citet{zelikman2022} introduced STaR, in which a model generates rationales for training questions, retains only those leading to correct answers, and fine-tunes on the retained set, iterating to bootstrap reasoning ability without additional human-labelled rationales. \citet{yuan2023} extend this idea to mathematical reasoning, generating multiple candidate solutions per problem and fine-tuning on those that reach the correct answer. \citet{gulcehre2023} formalise a similar grow-and-improve loop with explicit filtering steps between generation and training.
 
+Our Verifier condition is, in effect, an iterated rejection-sampling loop of this kind, so its success is expected from this literature and is not our main contribution. What these methods do not test is what happens without labels or without a filter at all. Our interest is therefore in the comparison across filters, in particular the label-free Perplexity filter and the random-admission control, and in how those compare with retaining more data.
+
 \subsection{Utility-Grounded Data Selection}
 Determining which candidate a filter should retain is itself a problem studied outside the model-collapse literature. \citet{zheng2023} established the use of a language model to score the quality of another model's output (LLM-as-a-judge), which has become a standard tool for both evaluation and, increasingly, data selection.
 
@@ -104,6 +106,8 @@ We study recursive fine-tuning collapse under bounded data retention by crossing
 
 \subsection{Task and Dataset}
 We use GSM8K \citep{cobbe2021}, a dataset of 7,473 training and 1,319 test math word problems requiring multi-step arithmetic reasoning. We chose GSM8K for several reasons. First, answers are numerically verifiable: the dataset marks the final integer answer with a standard delimiter, enabling exact-match evaluation via a regular expression without a judge model. Second, this makes ground-truth admission filters principled: a filter that admits only samples with correct final answers can be implemented without ambiguity. Lastly, GSM8K connects naturally to the self-improvement literature, which provides a well-understood context for the recursive loop we study.
+
+\paragraph{What is synthetic in this setting.} Every generation answers the same 7,473 real GSM8K training questions. Only the answers (the reasoning and final number) are model-generated, and the questions never drift. This is answer-level recursion with fixed real prompts, a milder setting than the fully synthetic text studied by \citet{shumailov2024}, in which the inputs themselves are model-generated. Our results should be read as evidence about this setting, and we return to the difference in Section~\ref{sec:limitations}.
 
 The test set is held out in its entirety and is never used for training at any generation. Accuracy is evaluated on a fixed prefix of the GSM8K test split (the first 200 questions in Phase 1 and the first 500 in Phase 2), held fixed across all conditions and generations within a phase.
 
@@ -147,7 +151,7 @@ Training uses an effective batch size of 16, a learning rate of $2\times10^{-4}$
 \begin{table}[H]
     \centering
     \small
-    \begin{tabular}{ll}
+    \begin{tabular}{lp{0.62\linewidth}}
         \hline
         Setting & Value \\
         \hline
@@ -240,7 +244,7 @@ We say a run has \textit{collapsed} at the first generation whose accuracy falls
 \paragraph{Amendments before Phase 2.} After Phase 1 and before any Phase 2 run, we changed the protocol relative to the original design document in the following ways, in response to what Phase 1 showed. (i) Training length is now a fixed number of optimisation steps instead of a fixed number of epochs. (ii) The evaluation set is the first 500 test questions instead of 200, to reduce evaluation noise. (iii) Filter admission counts are calibrated to the verifier's count at each generation. (iv) The reservoir budget is 22,419 rather than 7,473, so that it matches the $W=3$ window. (v) The pilot uses a single seed and 10 generations rather than 3 seeds and 15 generations, with additional seeds spent only on conditions that separate. Phase 1 results are not directly comparable with Phase 2 results because of (i) and (ii).
 
 \paragraph{Changes during Phase 2.} Sampling dominated the cost of the first Phase 2 condition (about 28 of 43 minutes per generation), so after Replace was complete we raised the generation batch from 64 questions to 512 sequences per batch for all later conditions. This changes only how many sequences are sampled in parallel, not the sampling distribution, but it changes the random number stream, so conditions are not bit-for-bit comparable with Replace at the sample level. % VERIFY: no other differences, e.g. rerun one generation of Replace with the new batch size to confirm similar accuracy.
-\paragraph{Additions after the first seven conditions.} Two further steps were not in the original plan and were added after seeing the first seven Phase 2 results; they should be read as follow-ups, not as tests of the stated hypotheses. (i) Two control conditions on the $W=3$ Sliding Window: a \textit{random} filter that admits a fixed 40\% of samples chosen uniformly at random (seeded per generation), and a \textit{fixed-rate perplexity} filter that admits the lowest-perplexity 50\% of samples. Neither uses the gold answers in any way. The 40\% rate was chosen to be close to the 38 to 40\% that the calibrated perplexity filter admitted at seed 42. (ii) Seeds 43 and 44 for the Sliding Window with no filter and with the verifier, chosen because they were the clearest pair to test for repeatability. These runs used a different rented RTX 4090 host with a faster CPU. Before each set of runs we re-ran the first two Replace generations of seed 42 on the new host and obtained 0.262 and 0.206 against the original 0.260 and 0.214, which is within evaluation noise.
+\paragraph{Additions after the first seven conditions.} Two further steps were not in the original plan and were added after seeing the first seven Phase 2 results; they should be read as follow-ups, not as tests of the stated hypotheses. (i) Two control conditions on the $W=3$ Sliding Window: a \textit{random} filter that admits a fixed 40\% of samples chosen uniformly at random (seeded per generation), and a \textit{fixed-rate perplexity} filter that admits the lowest-perplexity 50\% of samples. Neither uses the gold answers in any way. The 40\% rate was chosen to be close to the 38 to 40\% that the calibrated perplexity filter admitted at seed 42. (ii) Seeds 43 and 44 for the Sliding Window with no filter and with the verifier, chosen because they were the clearest pair to test for repeatability. These runs used a different rented RTX 4090 host with a faster CPU. Before each set of runs we re-ran the first two Replace generations of seed 42 on the new host and obtained 0.262 and 0.206 against the original 0.260 and 0.214, which is within evaluation noise. (iii) A contamination check on GSM-Symbolic, added after a review of the draft (Section~\ref{sec:symbolic}).
 We also note that the Phase 2 G0 model gives much shorter responses than the Phase 1 G0 model (51 versus 95.5 words on the probe set). Phase 1 G0 was trained in a different software environment (Section~\ref{sec:deviations}), which we suspect but have not verified to be the cause.
 
 \section{Results}
@@ -504,6 +508,39 @@ Two questions are left open by the grid. First, does a filter help by selecting 
 
 \paragraph{A perplexity filter with no labels helped, but did not hold accuracy flat.} Admitting the lowest-perplexity 50\% uses no label information. This run never crossed the threshold in 10 generations and ended at 0.194, against 0.020 with no filter. Unlike the calibrated run, it declined steadily from G1 (0.300) to G10 (0.194), and on that trend it would probably cross the threshold within a few more generations. Two things differ between this run and the calibrated one: it admits more samples (3,736 against about 2,900) and its admitted set is less often correct (46 to 53\% against 56 to 58\%). We cannot tell from these runs whether the stricter rate helped through admitting less data, through higher purity, or both. Both controls are single runs on one seed.
 
+\subsection{Phase 2: Contamination Check on GSM-Symbolic}
+\label{sec:symbolic}
+Qwen2.5 may have seen GSM8K during pretraining, so a model could score well partly by recalling answers. To test whether this affects our results, we re-scored saved seed 42 adapters on GSM-Symbolic \citep{mirzadeh2024}, which rewrites 100 GSM8K test problems as templates and fills them with new names and numbers. For each adapter we score the 100 original questions (five samples each) and five GSM-Symbolic variants of each of the same questions (500 in total), with the same decoding as our main evaluation. No training was repeated. The script and results are in the repository (\texttt{scripts/eval\_symbolic.py}).
+
+\begin{table}[H]
+    \centering
+    \small
+    \begin{tabular}{lccc}
+        \hline
+        Adapter (seed 42) & Original 100 & GSM-Symbolic & Difference \\
+        \hline
+        G0 (shared) & 0.270 & 0.210 & $-$0.060 \\
+        Window, no filter, G5 & 0.106 & 0.114 & $+$0.008 \\
+        Window, no filter, G10 & 0.026 & 0.014 & $-$0.012 \\
+        Window + verifier, G5 & 0.276 & 0.226 & $-$0.050 \\
+        Window + verifier, G10 & 0.202 & 0.192 & $-$0.010 \\
+        Replace, G10 & 0.016 & 0.012 & $-$0.004 \\
+        Real Anchor + Window, G10 & 0.030 & 0.010 & $-$0.020 \\
+        \hline
+    \end{tabular}
+    \caption{Accuracy on the 100 GSM8K test questions that GSM-Symbolic is built from, and on 500 GSM-Symbolic variants of them. Each value has a standard error of about 0.02.}
+    \label{tab:symbolic}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\linewidth]{phase2_symbolic.pdf}
+    \caption{Sliding Window with and without the verifier (seed 42), scored on the original questions (solid) and on GSM-Symbolic variants (dashed).}
+    \label{fig:symbolic}
+\end{figure}
+
+\paragraph{Some memorisation, but the pattern holds.} The starting model scores 0.06 lower on the variants than on the originals (0.21 against 0.27), a drop similar in size to those \citet{mirzadeh2024} report for other models. This is consistent with some reliance on familiar problems, although with 100 source questions the gap is only about two standard errors. The collapse pattern, however, is the same on both sets (Figure~\ref{fig:symbolic}). Without a filter, accuracy on the variants falls from 0.24 at G1 to 0.01 at G10 and crosses half its starting value at G6, against G5 on the originals. With the verifier, accuracy on the variants stays between 0.19 and 0.28 throughout and never comes close to that threshold (0.105). The gap between the filtered and unfiltered runs at G10 is 0.18 on the variants and 0.18 on the originals. The main result is therefore not an artefact of recalled GSM8K answers.
+
 \section{Discussion}
 Table~\ref{tab:hyp} summarises the evidence for each hypothesis stated in Section~\ref{sec:method}.
 
@@ -533,7 +570,7 @@ Table~\ref{tab:hyp} summarises the evidence for each hypothesis stated in Sectio
 
 \paragraph{Practical reading.} A verifier is available only for checkable tasks, but the fixed-rate perplexity result suggests that a cheap, label-free filter already removes much of the damage. Its steady decline, however, means a label-free filter should not be assumed to hold indefinitely, and the admission rate is a choice that matters. Because the grid is incomplete, we cannot yet say whether filters help more on smaller buffers (H3) or whether the result holds on the Reservoir and Real Anchor buffers.
 
-\subsection{Limitations}
+\subsection{Limitations}\label{sec:limitations}
 \begin{itemize}
     \item \textbf{Few seeds.} All Phase 1 results and most Phase 2 results come from one seed (42). Only the Sliding Window with and without the verifier has been repeated (seeds 43 and 44). Differences of one or two generations in collapse timing, the ranking of the three filters, and both controls rest on one run each and should be treated as approximate.
     \item \textbf{Incomplete grid.} Seven of the 14 Phase 2 conditions have not been run, so H3 (Interaction) is untested and the filter results are shown only for the Sliding Window.
@@ -543,6 +580,8 @@ Table~\ref{tab:hyp} summarises the evidence for each hypothesis stated in Sectio
     \item \textbf{Unmatched compute in Phase 1.} Part of Accumulate-All's Phase 1 advantage may reflect extra optimisation steps rather than retention. Phase 2 removes this confound.
     \item \textbf{Answer extraction.} The last-number fallback assigns an answer to truncated or malformed responses, which may slightly inflate late-generation accuracy, and decimal answers are truncated to their integer part.
     \item \textbf{Configuration changes.} Batch configuration, gradient checkpointing, hardware and software versions changed during the Phase 1 runs (Section~\ref{sec:deviations}), and these changes coincide with the late-run drop in diversity.
+    \item \textbf{Fixed real prompts.} The questions are always real GSM8K questions and only the answers are synthetic. Collapse may be faster, or filters less effective, when the inputs are also model-generated, as in pretraining on web text that contains model output.
+    \item \textbf{Possible contamination.} Qwen2.5 was trained on large amounts of web and math data and may have seen GSM8K or close variants. This would raise the starting accuracy and could make a correct answer easier to recover after drift. Our GSM-Symbolic check (Section~\ref{sec:symbolic}) suggests a modest effect on the starting accuracy (0.06) and none on the collapse pattern, but it covers only 100 source problems and seed 42. The starting accuracy is also low (0.26 to 0.29 under our sampled evaluation), so the signal is small relative to evaluation noise.
     \item \textbf{Scope.} We study one small model (0.5B parameters), one task (GSM8K), LoRA fine-tuning rather than full fine-tuning or pretraining, and 10 generations. The results may not transfer to larger models, open-ended generation tasks, or pretraining-scale recursion.
     \item \textbf{Diversity metric.} Our diversity measure counts unique final answers across 50 different questions. It is high for a model that answers randomly as well as for one that answers correctly, so it is only a weak indicator of mode collapse. A per-question measure (several samples to the same question) would be more informative.
     \item \textbf{Calibration uses gold answers.} The Perplexity and Self-Consistency filters are calibrated to the verifier's count, which uses gold answers to set how many samples to admit. This is appropriate for a controlled comparison but would not be available in a deployment without labels. The fixed-rate perplexity control removes this dependence, but at one rate and one seed only.
