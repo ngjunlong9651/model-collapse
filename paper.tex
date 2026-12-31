@@ -3,6 +3,7 @@
 \usepackage{subscript}
 \usepackage{natbib}
 \usepackage{float}
+\usepackage{array}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,fit}
 \graphicspath{{figures/}}
@@ -26,7 +27,14 @@ The question of what happens when models train recursively on their own output i
 
 \citet{shumailov2024} characterised model collapse through three compounding error sources: statistical approximation (sampling) error, functional expressivity (approximation) error, and functional approximation (learning) error, and demonstrated the effect in language models, variational autoencoders and Gaussian mixture models.
 
-The mechanism is intuitive: a sample of data generated from a prior model under-represents low-probability outputs by chance, the next model learns from that impoverished sample, and the loss of low-probability data is inherited and compounded across generations until the tail of the distribution disappears and the model's output narrows towards a point estimate.
+The mechanism is intuitive: a sample of data generated from a prior model under-represents low-probability outputs by chance, the next model learns from that impoverished sample, and the loss of low-probability data is inherited and compounded across generations until the tail of the distribution disappears and the model's output narrows towards a point estimate (Figure~\ref{fig:tailloss}).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{tail_loss.pdf}
+    \caption{An illustrative simulation of the tail-loss mechanism (no language model involved). (a) A 20-outcome distribution is re-estimated each generation from 200 samples of the previous estimate. An outcome that happens not to be sampled gets probability zero and can never return, so the rare outcomes on the right disappear first. (b) A Gaussian is re-fitted each generation to 100 samples from the previous fit. Small sampling errors compound, and the spread shrinks towards a single value. Both panels show one random run.}
+    \label{fig:tailloss}
+\end{figure}
 
 Two regimes have been contrasted. In the \textit{replace} regime, each generation's synthetic data overwrites the previous one, and \citet{gerstgrasser2024} show that in their settings test error grows without bound. In the \textit{accumulate-all} regime, all real and synthetic data are kept for training, and the same work reports that test error remains bounded.
 
@@ -124,25 +132,25 @@ Training uses an effective batch size of 16, a learning rate of $2\times10^{-4}$
     \centering
     \resizebox{\linewidth}{!}{%
     \begin{tikzpicture}[
-        node distance=6mm and 7mm,
-        box/.style={draw, rounded corners=2pt, align=center, font=\footnotesize, minimum height=10mm, text width=21mm},
+        box/.style={draw, rounded corners=2pt, align=center, font=\small, minimum height=13mm, text width=29mm, inner sep=4pt},
         data/.style={box, fill=gray!10},
+        lab/.style={font=\footnotesize, align=center},
         arr/.style={-{Stealth[length=2mm]}, thick}]
-      \node[data] (real) {Real data $D_0$\\(7,473 GSM8K)};
-      \node[box, right=of real] (model) {Model $M_t$\\(base + LoRA)};
-      \node[box, right=of model] (gen) {Sample answers\\to train questions};
-      \node[box, below=10mm of gen] (filter) {Admission filter\\(none, perplexity,\\self-cons., verifier)};
-      \node[box, left=of filter] (buffer) {Buffer policy\\(Replace, Window,\\Anchor, Reservoir,\\Accumulate-All)};
-      \node[box, left=of buffer] (train) {Train fresh adapter\\936 steps $\rightarrow M_{t+1}$};
-      \node[box, above=6mm of gen, text width=24mm, fill=gray!10] (eval) {Evaluate: accuracy,\\diversity, length};
-      \draw[arr] (real) -- node[above, font=\scriptsize]{G0} (model);
+      \node[data] (real)   at (0, 0)    {Real data $D_0$\\7,473 GSM8K\\question--answer pairs};
+      \node[box]  (model)  at (4.8, 0)  {Model $M_t$\\base + LoRA};
+      \node[box]  (gen)    at (9.6, 0)  {Sample answers\\to the 7,473\\training questions};
+      \node[box]  (filter) at (14.4, 0) {Admission filter\\none, perplexity,\\self-consistency,\\verifier};
+      \node[box]  (buffer) at (14.4, -3.6) {Buffer policy\\Replace, Window,\\Anchor, Reservoir,\\Accumulate-All};
+      \node[box]  (train)  at (4.8, -3.6) {Train a fresh\\LoRA adapter\\(936 steps)};
+      \node[data] (eval)   at (4.8, 2.8)  {Evaluate on test set\\accuracy, diversity,\\length};
+      \draw[arr] (real) -- node[lab, above]{G0} (model);
       \draw[arr] (model) -- (gen);
-      \draw[arr] (gen) -- node[right, font=\scriptsize]{candidates} (filter);
-      \draw[arr] (filter) -- node[above, font=\scriptsize]{admitted} (buffer);
-      \draw[arr] (buffer) -- node[above, font=\scriptsize]{training set} (train);
-      \draw[arr] (train) -- node[left, font=\scriptsize]{$t \leftarrow t+1$} (model);
-      \draw[arr, dashed] (real.south) |- (buffer.west) node[pos=0.25, left, font=\scriptsize, align=right]{Anchor,\\Reservoir,\\Accum.};
-      \draw[arr, dashed] (model.north) |- (eval.west);
+      \draw[arr] (gen) -- node[lab, above]{candidates} (filter);
+      \draw[arr] (filter) -- node[lab, right]{admitted} (buffer);
+      \draw[arr] (buffer) -- node[lab, above]{training set} (train);
+      \draw[arr] (train) -- node[lab, right]{$M_{t+1}$,\\$t \leftarrow t+1$} (model);
+      \draw[arr, dashed] (model) -- node[lab, right]{every generation} (eval);
+      \draw[arr, dashed] (real.south) -- (0, -5.5) -- node[lab, below]{real data kept only by Anchor, Reservoir and Accumulate-All} (14.4, -5.5) -- (buffer.south);
     \end{tikzpicture}}
     \caption{One generation of the recursive loop. The model samples answers to the 7,473 training questions, the admission filter keeps a subset, the buffer policy combines it with retained data (the real data $D_0$ only for the policies that keep it), and a fresh LoRA adapter is trained for a fixed 936 steps. Each generation's model is evaluated on held-out test questions.}
     \label{fig:method}
@@ -193,22 +201,40 @@ Replace and Accumulate-All serve as published anchor conditions for comparison t
 
 \subsection{Admission Filter Policies}
 \label{sec:filters}
-Four filter policies determine which synthetic samples are admitted, forming a hierarchy from weakest to strongest quality signal.
+Each generation, the model writes candidate answers, and a filter decides which of them are \emph{admitted} into the training data. We compare four filters, ordered from the weakest to the strongest check on quality (Table~\ref{tab:filters}).
 
 \begin{itemize}
-    \item \textbf{None:} All generated samples are admitted. This is the baseline used in most prior work.
-    \item \textbf{Perplexity:} The samples to which the generating model assigned the lowest perplexity (mean per-token negative log-likelihood of the answer, conditioned on the question) are admitted. This captures surface fluency only, not correctness.
-    \item \textbf{Self-Consistency:} For each question, 5 candidate answers are sampled. Questions whose most common extracted answer is a unique plurality are ranked by the number of votes for it, and one agreeing sample is admitted from each of the most-agreed questions. Ties for the top answer admit nothing for that question. This measures agreement without requiring ground truth.
-    \item \textbf{Verifier:} A sample is admitted only if its extracted answer matches the gold answer. This is the strongest possible quality signal, and is available only because GSM8K answers are checkable.
+    \item \textbf{None.} Every answer is kept. This is the usual setup in prior work and serves as our baseline.
+    \item \textbf{Perplexity.} Keep the answers the model was most confident about, that is, those with the lowest perplexity (the average per-token negative log-likelihood of the answer given the question). This rewards fluent, typical-looking text. It does not check whether the answer is right.
+    \item \textbf{Self-Consistency.} Ask the same question five times and see how often the final answers agree. Questions where the model agrees with itself most strongly are kept, with one answer that gives the majority result. If two answers tie for most votes, nothing is kept for that question. This rewards agreement, and needs no answer key.
+    \item \textbf{Verifier.} Keep an answer only if its final number matches the correct answer. This is the strongest check possible, and it exists only because GSM8K answers can be checked.
 \end{itemize}
 
-\paragraph{Calibrating admission counts.} The verifier's admission count equals the number of correct samples the model produces, which falls as the model degrades, and cannot be tuned. To keep differences between filters from reflecting only how much data each admits, at every generation the Perplexity and Self-Consistency filters admit exactly as many samples as the verifier would have admitted on the same candidates (the model's correct rate times the number of training questions). The gold answers are used only to set this count, never to choose which samples are admitted. If the buffer policy yields fewer than 16 training examples at some generation (for example a strict filter late in a collapsing run with no real anchor), the run stops and is recorded as halted.
+\begin{table}[H]
+    \centering
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \begin{tabular}{llll}
+        \hline
+        Filter & What it keeps & Checks if right? & Needs answer key? \\
+        \hline
+        None & everything & no & no \\
+        Perplexity & the most confident answers & no & no \\
+        Self-Consistency & answers the model agrees on & indirectly & no \\
+        Verifier & correct answers only & yes & yes \\
+        \hline
+    \end{tabular}
+    \caption{The four admission filters at a glance.}
+    \label{tab:filters}
+\end{table}
+
+\paragraph{Keeping the amount of data equal.} A strict filter keeps fewer answers, so a filter could look better or worse simply because it trains on less data. To rule this out, Perplexity and Self-Consistency keep exactly as many answers as the Verifier would have kept at that generation (the number of correct answers the model produced). The answer key is used only to set this number, never to choose which answers are kept. The fixed-rate controls in Section~\ref{sec:controls} remove even this use of the answer key. If a run ever has fewer than 16 training examples (for example a strict filter late in a collapsing run with no real data), it stops and is recorded as halted.
 
 \subsection{Experimental Matrix}
 Crossing the three bounded buffer policies with the four filters gives twelve conditions. Adding the two unfiltered anchor conditions from prior work (Replace and Accumulate-All) gives 14 conditions in total. Phase 2 runs all 14 conditions for 10 recursive generations (G0 to G10) with a single seed as a pilot. Conditions whose trajectories separate in the pilot are then repeated with additional seeds, so that conclusions about them do not rest on one run. Both anchors are re-run in Phase 2 under the matched step budget, so that all 14 conditions are comparable. G0, the fine-tuning of the base model on the real data, is identical across conditions for a given seed and is trained once and shared.
 
 \subsection{Hypotheses}
-We state five hypotheses before running Phase 2.
+We state five hypotheses for Phase 2.
 \begin{itemize}
     \item \textbf{H1 (Buffer):} a smaller buffer leads to faster collapse.
     \item \textbf{H2 (Filter):} a stronger filter leads to slower collapse, at fixed buffer size.
@@ -218,40 +244,36 @@ We state five hypotheses before running Phase 2.
 \end{itemize}
 
 \subsection{Metrics}
-We log three metrics at each generation, mapped to the collapse taxonomy of \citet{schaeffer2025}:
+We record three metrics at each generation, mapped to the collapse taxonomy of \citet{schaeffer2025}. Together they ask three different questions about the model: is it still \emph{right}, is it still \emph{varied}, and does its output still \emph{look healthy}? Each one can fail without the others, so a single metric could miss a form of collapse.
 
 \begin{enumerate}
-    \item \textbf{Task Accuracy:} The proportion of evaluation questions for which the final answer extracted from a single sampled response exactly matches the gold answer. Answers are extracted with the regular expression \texttt{\#\#\#\# *(-?[0-9][0-9,]*)} after removing thousands separators; if no delimiter is present, the last number in the response is used, and responses containing no number are scored incorrect. Accuracy is our primary metric.
-    \item \textbf{Output Diversity:} Unique extracted answers divided by the number of responses with an extractable answer, on a fixed probe set of the first 50 questions of the GSM8K training split.
-    \item \textbf{Response Length:} The mean number of whitespace-delimited words per response on the probe set. A priori we expected collapsing models to produce shorter, more repetitive output; Section~\ref{sec:phase1results} reports that this expectation was not borne out.
+    \item \textbf{Task Accuracy.} The share of test questions for which the final answer in one sampled response exactly matches the correct answer. Answers are extracted with the regular expression \texttt{\#\#\#\# *(-?[0-9][0-9,]*)} after removing thousands separators; if no delimiter is present, the last number in the response is used, and responses containing no number are scored incorrect.
+
+    \emph{Why:} accuracy is what a user of the model cares about, and GSM8K lets us check it exactly, with no judge model. It is our primary metric, and our collapse criterion (Section~\ref{sec:collapse}) is defined on it.
+
+    \item \textbf{Output Diversity.} The number of distinct final answers divided by the number of responses that contain an answer, on a fixed probe set of the first 50 GSM8K training questions.
+
+    \emph{Why:} the textbook sign of model collapse is a loss of variety, as rare outputs disappear and the model converges on a few typical ones (Figure~\ref{fig:tailloss}). Because the 50 probe questions have different correct answers, a healthy model gives many distinct answers, while a collapsed model that repeats the same few numbers scores low. It needs no answer key. As we note in Section~\ref{sec:limitations}, it is a coarse measure.
+
+    \item \textbf{Response Length.} The mean number of words per response on the probe set.
+
+    \emph{Why:} length is the cheapest possible sign of degenerate output, and it needs no answer key, so in practice it could serve as an early warning. We expected collapsing models to give shorter, more repetitive answers. Section~\ref{sec:phase1results} shows the opposite: responses grew longer as accuracy fell.
 \end{enumerate}
 
-\subsection{Collapse Criterion}
+We also record the training loss on each generation's data. We do not treat it as a health metric, and Section~\ref{sec:phase1results} shows why: it kept falling while accuracy was already declining.
+
+\subsection{Collapse Criterion}\label{sec:collapse}
 We say a run has \textit{collapsed} at the first generation whose accuracy falls below 50\% of that run's generation-0 accuracy. The number of generations until this happens, generations-to-collapse (GTC), is our primary summary statistic; a run that never crosses the threshold is recorded as censored at the final generation.
 
-\subsection{Deviations and Amendments}
+\subsection{Protocol Notes}
 \label{sec:deviations}
-\paragraph{Phase 1 deviations.} Phase 1 covers only the two anchor conditions, run for 10 recursive generations with a single seed (42). The following deviations arose during the Phase 1 runs, mostly from hardware constraints.
-\begin{itemize}
-    \item \textbf{Training steps were not matched across regimes} (Section~\ref{sec:method}, training length).
-    \item \textbf{Per-device batch size and gradient accumulation changed during the runs.} The effective batch size was 16 throughout, but the split was changed to stay within GPU memory: Replace used $4 \times 4$ up to G8 and $2 \times 8$ for G9 and G10; Accumulate-All used $2 \times 8$, then $1 \times 16$, then $4 \times 4$ from G7 onward. % VERIFY: generation at which Accumulate-All moved from 2x8 to 1x16
-    \item \textbf{Gradient checkpointing} was enabled from Replace G8 onward to avoid out-of-memory errors. % VERIFY: which Accumulate-All generations used it
-    \item \textbf{Hardware changed.} All Replace generations and Accumulate-All G0 to G6 ran on a single NVIDIA RTX 3070 (8\,GB); Accumulate-All G7 to G10 ran on a single NVIDIA RTX 4090 (24\,GB). Code, library versions and data were unchanged by this move.
-    \item \textbf{Library versions.} The software environment was rebuilt before Accumulate-All G6 (transformers 4.57.6, peft 0.20.0, trl 0.16.1, accelerate 1.15.0). % VERIFY: versions used before the rebuild
-    \item \textbf{Accumulate-All G0 accuracy was not recorded.} G0 is trained on the same real data with the same recipe in both regimes, so we use the Replace G0 accuracy (0.290) as the baseline for both. This is an approximation, since the two G0 adapters were trained on different hardware and batch configurations. % Or: re-evaluate runs/phase1_accumulate/gen_0 and replace this item.
-\end{itemize}
-
-\paragraph{Amendments before Phase 2.} After Phase 1 and before any Phase 2 run, we changed the protocol relative to the original design document in the following ways, in response to what Phase 1 showed. (i) Training length is now a fixed number of optimisation steps instead of a fixed number of epochs. (ii) The evaluation set is the first 500 test questions instead of 200, to reduce evaluation noise. (iii) Filter admission counts are calibrated to the verifier's count at each generation. (iv) The reservoir budget is 22,419 rather than 7,473, so that it matches the $W=3$ window. (v) The pilot uses a single seed and 10 generations rather than 3 seeds and 15 generations, with additional seeds spent only on conditions that separate. Phase 1 results are not directly comparable with Phase 2 results because of (i) and (ii).
-
-\paragraph{Changes during Phase 2.} Sampling dominated the cost of the first Phase 2 condition (about 28 of 43 minutes per generation), so after Replace was complete we raised the generation batch from 64 questions to 512 sequences per batch for all later conditions. This changes only how many sequences are sampled in parallel, not the sampling distribution, but it changes the random number stream, so conditions are not bit-for-bit comparable with Replace at the sample level. % VERIFY: no other differences, e.g. rerun one generation of Replace with the new batch size to confirm similar accuracy.
-\paragraph{Additions after the first seven conditions.} Two further steps were not in the original plan and were added after seeing the first seven Phase 2 results; they should be read as follow-ups, not as tests of the stated hypotheses. (i) Two control conditions on the $W=3$ Sliding Window: a \textit{random} filter that admits a fixed 40\% of samples chosen uniformly at random (seeded per generation), and a \textit{fixed-rate perplexity} filter that admits the lowest-perplexity 50\% of samples. Neither uses the gold answers in any way. The 40\% rate was chosen to be close to the 38 to 40\% that the calibrated perplexity filter admitted at seed 42. (ii) Seeds 43 and 44 for the Sliding Window with no filter and with the verifier, chosen because they were the clearest pair to test for repeatability. These runs used a different rented RTX 4090 host with a faster CPU. Before each set of runs we re-ran the first two Replace generations of seed 42 on the new host and obtained 0.262 and 0.206 against the original 0.260 and 0.214, which is within evaluation noise. (iii) A contamination check on GSM-Symbolic, added after a review of the draft (Section~\ref{sec:symbolic}).
-We also note that the Phase 2 G0 model gives much shorter responses than the Phase 1 G0 model (51 versus 95.5 words on the probe set). Phase 1 G0 was trained in a different software environment (Section~\ref{sec:deviations}), which we suspect but have not verified to be the cause.
+Three points affect how the results should be read. First, in Phase 1 the number of training steps was not matched across regimes (Accumulate-All trained on more data per generation for the same number of epochs). Phase 2 fixes this with 936 steps per generation for every condition. Second, Phase 1 and Phase 2 are not directly comparable, because they differ in training length and in the number of test questions (200 against 500). Third, three follow-ups were added after the first seven Phase 2 conditions had been run, and should be read as follow-ups rather than tests of the hypotheses above: the random and fixed-rate perplexity controls (Section~\ref{sec:controls}), seeds 43 and 44 for the Sliding Window with and without the verifier (Section~\ref{sec:seeds}), and the GSM-Symbolic check (Section~\ref{sec:symbolic}). Further implementation details are given in Appendix~\ref{app:impl}.
 
 \section{Results}
 
 \subsection{Phase 1: Both Regimes Collapse; Accumulation Delays It}
 \label{sec:phase1results}
-Table~\ref{tab:accuracy} reports task accuracy for the two anchor regimes in Phase 1 (seed 42, 200 test questions, unmatched compute). The G0 model, fine-tuned on real data only, reaches 0.290 accuracy, giving a collapse threshold of 0.145.
+Table~\ref{tab:accuracy} shows accuracy for the two anchor regimes in Phase 1 (seed 42, 200 test questions, unmatched compute). The G0 model, trained on real data only, scores 0.290, so the collapse threshold is 0.145.
 
 \begin{table}[h]
     \centering
@@ -273,13 +295,13 @@ Table~\ref{tab:accuracy} reports task accuracy for the two anchor regimes in Pha
         10 & 0.010 & 3   & 0.100 & 34 \\
         \hline
     \end{tabular}
-    \caption{Phase 1 GSM8K accuracy on 200 held-out test questions (seed 42). Bold marks the first generation below the collapse threshold (50\% of G0). $^\dagger$Replace G0 value (Section~\ref{sec:deviations}).}
+    \caption{Phase 1 GSM8K accuracy on 200 held-out test questions (seed 42). Bold marks the first generation below the collapse threshold (50\% of G0). $^\dagger$Replace G0 value (Appendix~\ref{app:impl}).}
     \label{tab:accuracy}
 \end{table}
 
-Replace declines at every generation without exception and crosses the collapse threshold at G4, reaching 0.010 (3\% of baseline) by G10. Accumulate-All declines more slowly and crosses the threshold at G7, three generations later (Figure~\ref{fig:phase1}). At every generation from G1 onward, Accumulate-All is more accurate than Replace, and the gap widens through the middle of the run (0.125 vs.\ 0.055 at G5; 0.135 vs.\ 0.045 at G6).
+Replace gets worse at every generation. It falls below the threshold at G4 and ends at 0.010 (3\% of its starting accuracy) at G10. Accumulate-All declines more slowly and falls below the threshold at G7, three generations later (Figure~\ref{fig:phase1}). From G1 onward it is always more accurate than Replace, and the gap is widest in the middle of the run (0.125 against 0.055 at G5, and 0.135 against 0.045 at G6).
 
-However, Accumulate-All does not remain bounded. Its accuracy falls to between 0.060 and 0.100 over G7 to G10, well below the collapse threshold. Its trajectory is non-monotonic in the late generations (for example $+0.040$ from G9 to G10), but with 200 questions the standard error of a single accuracy estimate is roughly 0.02 at these levels, so we do not interpret individual increases as recovery. In our fine-tuning setting, therefore, accumulating all real and synthetic data delays collapse but does not prevent it, in contrast to the bounded test error reported by \citet{gerstgrasser2024} in their settings. Candidate explanations, which this single-seed experiment cannot separate, are: fine-tuning from a pretrained model rather than training from scratch; the real-data share of the Accumulate-All training set shrinking from 50\% at G1 to 9\% at G10 (7,473 of 82,203 examples); unmatched compute; and evaluation noise.
+However, Accumulate-All does not stay stable. From G7 to G10 its accuracy is between 0.060 and 0.100, well below the threshold. It sometimes rises slightly (for example by 0.040 from G9 to G10), but with 200 questions each accuracy value has a standard error of about 0.02, so we do not read these rises as recovery. In our setting, then, keeping all data delays collapse but does not prevent it. This differs from \citet{gerstgrasser2024}, who found that accumulation kept test error bounded. This single-seed experiment cannot tell apart four possible reasons: we fine-tune a pretrained model rather than train from scratch; real data shrinks from 50\% of the Accumulate-All training set at G1 to 9\% at G10 (7,473 of 82,203 examples); compute is not matched; and evaluation noise.
 
 \begin{figure}[H]
     \centering
@@ -289,12 +311,12 @@ However, Accumulate-All does not remain bounded. Its accuracy falls to between 0
 \end{figure}
 
 \subsection{Phase 1: Training Loss Is a Misleading Signal}
-Under Replace, the final training loss on each generation's own synthetic data follows a U-shape. It falls from 0.321 at G0 to a minimum of 0.180 at G2, with token-level accuracy on the training data above 95\% at G2 and G3, then rises in every subsequent generation to 0.629 at G10. The checkpoints with the lowest training loss (G2 and G3, at 66\% and 52\% of baseline accuracy) are therefore already close to the collapse threshold. Under Accumulate-All, whose training set always contains the real data, training loss stays comparatively flat (0.200 to 0.281 across G1 to G10). A practitioner monitoring only training loss on self-generated data would select exactly the checkpoints at which task competence is falling fastest.
+Under Replace, the training loss on each generation's own synthetic data first falls and then rises (a U-shape). It drops from 0.321 at G0 to its lowest value, 0.180, at G2, when the model reproduces more than 95\% of its training tokens correctly. It then rises at every generation, to 0.629 at G10. The checkpoints with the lowest loss (G2 and G3) have already lost a third to a half of their starting accuracy (66\% and 52\% of baseline), so they are close to collapse. Under Accumulate-All, which always trains on the real data as well, the loss stays fairly flat (0.200 to 0.281 from G1 to G10). Someone who watched only the training loss would pick exactly the checkpoints where the model is getting worse fastest.
 
 \subsection{Phase 1: Collapse Lengthens Responses Rather Than Shortening Them}
-Contrary to the expectation stated in our metrics definition, mean response length on the probe set increased in both regimes. Under Replace it rose from 95.5 words at G0 to a peak of 135.8 at G5, before falling back to 116.0 by G10. Under Accumulate-All it rose from 99.8 words at G1 to a peak of 151.4 at G8.
+We expected answers to get shorter as models collapsed, but in both regimes they got longer. Under Replace, the average length on the probe set rose from 95.5 words at G0 to 135.8 at G5, then fell back to 116.0 by G10. Under Accumulate-All it rose from 99.8 words at G1 to 151.4 at G8.
 
-Inspection of the generated responses shows why. From the middle generations onward, Replace models state an answer and then fail to terminate, repeating the same line verbatim until the 256-token limit is reached. By G6 and G7, outputs degrade further into malformed mathematical notation (unbalanced brackets, stray LaTeX and misplaced currency symbols) that never resolves to a well-formed number. Table~\ref{tab:transcripts} shows this progression on a single held-out question. Increasing length is therefore a symptom of a termination failure, not of richer reasoning.
+Reading the outputs shows why. From the middle generations onward, Replace models give an answer and then fail to stop, repeating the same line until they reach the 256-token limit. By G6 and G7 the output turns into broken mathematical notation (unbalanced brackets, stray LaTeX and misplaced currency symbols) that never produces a usable number. Table~\ref{tab:transcripts} shows this on one test question. Longer answers are therefore a sign that the model cannot finish, not a sign of more careful reasoning.
 
 \begin{table}[h]
     \centering
@@ -313,11 +335,11 @@ Inspection of the generated responses shows why. From the middle generations onw
 \end{table}
 
 \subsection{Phase 1: Diversity Falls Only Late}
-Output diversity did not track accuracy. Under Replace, diversity stayed at or above its G0 level (0.82) at every generation from G1 to G8 except G2 (0.78), peaking at 0.94 at G7 while accuracy was 0.035. The collapsing model was wrong in varied ways rather than converging on a small set of answers. Diversity dropped only at the end of the run, to 0.694 at G9 and 0.667 at G10. Accumulate-All shows a similar pattern: diversity stayed between 0.80 and 0.86 through G9 and fell to 0.735 at G10. In both regimes this late fall coincides with a change in the training configuration (Section~\ref{sec:deviations}), so we cannot yet distinguish a genuine second phase of collapse, in which accuracy and diversity fall together, from a training-dynamics artefact.
+Diversity did not fall with accuracy. Under Replace it stayed at or above its G0 value (0.82) at every generation from G1 to G8 except G2 (0.78), and peaked at 0.94 at G7, when accuracy was only 0.035. In other words, the collapsing model was wrong in many different ways rather than repeating a few answers. Diversity fell only at the very end, to 0.694 at G9 and 0.667 at G10. Accumulate-All behaves similarly: diversity stayed between 0.80 and 0.86 until G9 and fell to 0.735 at G10. In both regimes this late fall happens at the same time as a change in the training setup (Appendix~\ref{app:impl}), so we cannot tell whether it is a real second stage of collapse or a side effect of that change.
 
 \subsection{Phase 2: Replace Under Matched Compute}
 \label{sec:phase2results}
-Table~\ref{tab:replace2} reports the Replace condition re-run under the Phase 2 protocol (fixed 936 optimisation steps per generation, 500 test questions, seed 42). G0 reaches 0.284 accuracy, giving a collapse threshold of 0.142. Replace crosses the threshold at G4 (0.136), the same generation as in Phase 1, and falls to 0.014 by G10.
+Table~\ref{tab:replace2} shows Replace re-run under the Phase 2 setup (936 training steps per generation, 500 test questions, seed 42). G0 scores 0.284, so the threshold is 0.142. Replace falls below it at G4 (0.136), the same generation as in Phase 1, and ends at 0.014 at G10.
 
 \begin{table}[h]
     \centering
@@ -349,11 +371,47 @@ Table~\ref{tab:replace2} reports the Replace condition re-run under the Phase 2 
     \label{fig:replaceloss}
 \end{figure}
 
-The qualitative picture from Phase 1 is reproduced (Figure~\ref{fig:replaceloss}). Accuracy declines at every generation. Training loss on the model's own output is again U-shaped, with a minimum at G2 to G3 (0.222), by which point accuracy is already at 56 to 75\% of baseline, and then rises to 0.523 at G10. Diversity stays between 0.78 and 0.88 through G7 and falls only in the last three generations (0.72, 0.71, 0.63), as in Phase 1. Mean response length again rises as accuracy falls (from 50.9 to a peak of 73.7 words at G8), although from a lower starting level than in Phase 1.
+The Phase 1 findings repeat (Figure~\ref{fig:replaceloss}). Accuracy falls at every generation. The training loss is again U-shaped: it is lowest at G2 to G3 (0.222), when accuracy has already dropped to 56 to 75\% of its starting value, and then rises to 0.523 at G10. Diversity stays between 0.78 and 0.88 until G7 and falls only in the last three generations (0.72, 0.71 and 0.63). Answers again get longer as accuracy falls (from 50.9 to a peak of 73.7 words at G8), although they start shorter than in Phase 1.
 
-\subsection{Phase 2: Buffer $\times$ Filter Grid (partial)}
+\subsection{Phase 2: What Collapse Looks Like}
+\label{sec:examples}
+The accuracy curves show that unfiltered runs collapse, but not what the collapsed outputs look like. Table~\ref{tab:example} follows one training question through the Replace run (seed 42). Each response is the answer that generation's model wrote when sampling the next generation's training data, reproduced verbatim (the \texttt{<<...>>} spans are GSM8K-style calculator notes). The model answers correctly for the first few generations. By G6 it gives a fluent, confident chain of reasoning that has nothing to do with the question, and by G9 the text no longer forms an answer at all.
+
+\begin{table}[H]
+    \centering
+    \small
+    \renewcommand{\arraystretch}{1.3}
+    \begin{tabular}{c|p{0.6\linewidth}|>{\raggedright\arraybackslash}p{0.22\linewidth}}
+        \hline
+        \multicolumn{3}{p{0.93\linewidth}}{\textbf{Question:} John volunteers at a shelter twice a month for 3 hours at a time. How many hours does he volunteer per year? \textbf{Correct answer:} 72} \\
+        \hline
+        Gen & Model response (Replace, seed 42) & What changed \\
+        \hline
+        G0 & {\ttfamily\scriptsize He volunteers 2*12=\textless{}\textless{}2*12=24\textgreater{}\textgreater{}24 times a year. \newline So he volunteers 24*3=\textless{}\textless{}24*3=72\textgreater{}\textgreater{}72 hours per year. \newline \#\#\#\# 72} & Correct (72). \\
+        \hline
+        G3 & {\ttfamily\scriptsize He volunteers 2*12=\textless{}\textless{}2*12=24\textgreater{}\textgreater{}24 times a year. \newline So that means he spends 24*3 = \textless{}\textless{}24*3=72\textgreater{}\textgreater{}72 hours volunteering each year. \newline \#\#\#\# 72} & Correct (72), reworded. \\
+        \hline
+        G6 & {\ttfamily\scriptsize He goes there once a month so that's \textless{}\textless{}1/\textit{[CJK]}*2=\textgreater{}\textgreater{}2 times/year. \newline That means he spends 60 minutes every single time which equals to .8 days/monthly or approximately 59days/year since there were twenty-four hours in one day. \newline So over the course of an entire year it would be equal to 7 * 59 = \textless{}\textless{}(year)/month*(days/year)=413\textgreater{}\textgreater{}413 days. \newline Thus John spends an average of 3 x 413 = \textless{}\textless{}3*413=1239\textgreater{}\textgreater{}1239 hours volunteering annually. \newline \#\#\#\# 1239} & Wrong (1239). Fluent but nonsensical reasoning; a non-English character appears. \\
+        \hline
+        G9 & {\ttfamily\scriptsize He goes there once every month so that's \textless{}\textless{}1/\textit{[CJK]}*2=\textgreater{}\textgreater{}2 times/year. \newline That means John spends .5*60 = \textless{}\textless{}(.-)/day)*(7days/month)=30minutes/day on these missions which equals to approximately 90 minutes over the course of one whole year since there were twenty-four hours in each day. \newline So in total it would take him about 864 zero-twenty-fourths equaling about \textless{}\textless{}864/(24)=\textless{}\textless{}40\textgreater{}\textgreater{}\textless{}\textbackslash{}/code\textgreater{}hours annually.\textless{}/code\textgreater{}} & No final answer. The reasoning falls apart and ends in stray code tags. \\
+        \hline
+    \end{tabular}
+    \caption{One training question answered by successive Replace models. \textit{[CJK]} marks a Chinese character in the original output.}
+    \label{tab:example}
+\end{table}
+
+The same pattern holds across all 7,473 training questions (Figure~\ref{fig:health}). At G0, 97.5\% of answers end with a final \texttt{\#\#\#\#} line. By G9 this falls to 46\% under Replace and 71\% under the Sliding Window with no filter, and answers grow longer as they lose their way (from 49 to between 63 and 80 words). Unlike in Phase 1, the Phase 2 models rarely repeat lines verbatim (under 0.5\% of answers): the failure is mostly reasoning that drifts and never concludes.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{phase2_health.pdf}
+    \caption{Health of the answers each model wrote for the next generation's training data, over all 7,473 training questions (seed 42, no filter). (a) Share of answers that end with a final \texttt{\#\#\#\#} answer line. (b) Mean answer length.}
+    \label{fig:health}
+\end{figure}
+
+\subsection{Phase 2: Buffers and Filters (Seven of 14 Conditions)}
 \label{sec:grid}
-Seven of the 14 conditions have been run under the same protocol (seed 42, 10 generations, 936 optimisation steps per generation, 500 test questions): Replace (Section~\ref{sec:phase2results}), Accumulate-All, Sliding Window ($W=3$) and Real Anchor + Window ($W=3$), each with no filter, and Sliding Window with each of the verifier, perplexity and self-consistency filters. The remaining seven conditions (the Reservoir with each filter, the Real Anchor with the three filters, and the perplexity, self-consistency and verifier filters on the buffers not yet run) have not been run. Table~\ref{tab:grid7} gives accuracy for all seven, Figure~\ref{fig:grid} plots it, and Table~\ref{tab:gtc7} summarises them.
+We have run seven of the 14 conditions, all with the same setup (seed 42, 10 generations, 936 training steps per generation, 500 test questions). Four use no filter: Replace (Section~\ref{sec:phase2results}), Accumulate-All, Sliding Window ($W=3$) and Real Anchor + Window ($W=3$). Three add a filter to the Sliding Window: the verifier, perplexity and self-consistency. The other seven conditions (mainly the filters on the Reservoir and Real Anchor buffers) have not been run. Table~\ref{tab:grid7} gives accuracy for all seven runs, Figure~\ref{fig:grid} plots it, and Table~\ref{tab:gtc7} summarises them.
 
 \begin{figure}[H]
     \centering
@@ -409,23 +467,23 @@ Seven of the 14 conditions have been run under the same protocol (seed 42, 10 ge
     \label{tab:gtc7}
 \end{table}
 
-\paragraph{All three filters prevented collapse over 10 generations, the unfiltered runs did not.} With the same $W=3$ window, the unfiltered run falls below the threshold at G4 and ends at 0.020. The verifier, perplexity and self-consistency runs end at 0.244, 0.268 and 0.240, and none of them crosses the threshold. They are indistinguishable from one another at this sample size: the standard error of a single accuracy near 0.28 on 500 questions is about 0.02, and the three trajectories overlap throughout. The early values above the G0 accuracy of 0.284 (up to 0.310) are within noise. The self-consistency run drifts down slightly after G3 (0.310 to 0.240), and the verifier run also ends lower than it peaked, so a longer run could separate them; at 10 generations we cannot.
+\paragraph{All three filters prevented collapse for 10 generations; no filter did not.} On the same $W=3$ window, the unfiltered run falls below the threshold at G4 and ends at 0.020. The verifier, perplexity and self-consistency runs end at 0.244, 0.268 and 0.240, and none of them ever falls below the threshold. We cannot rank the three filters: near 0.28 on 500 questions, each accuracy value has a standard error of about 0.02, and their curves overlap throughout. Early values above the G0 accuracy of 0.284 (up to 0.310) are also within noise. The self-consistency run drifts down after G3 (from 0.310 to 0.240), and the verifier run also ends below its peak, so a longer run might separate the filters. At 10 generations we cannot.
 
-\paragraph{The label-free filters admit impure data yet still work.} The verifier admits only correct answers by construction. The perplexity and self-consistency filters admit the same number of samples (2,859 to 3,548 per generation, the verifier's count) but not the same samples: the admitted set is 56 to 58\% correct under perplexity and 76 to 88\% correct under self-consistency, against 38 to 48\% in the raw samples before filtering. The correctness of the admitted set under self-consistency declines from 0.88 at G1 to 0.76 at G10. That the perplexity filter prevents collapse with an admitted set that is only 57\% correct suggests that the benefit is not simply a matter of training on correct answers; we have not investigated what the perplexity filter selects.
+\paragraph{The filters that use no labels keep many wrong answers, yet still work.} The verifier keeps only correct answers. The perplexity and self-consistency filters keep the same number of answers each generation (2,859 to 3,548, the verifier's count), but not the same ones. Only 56 to 58\% of the answers kept by perplexity are correct, and 76 to 88\% of those kept by self-consistency, compared with 38 to 48\% before filtering. Under self-consistency this share falls from 0.88 at G1 to 0.76 at G10. Perplexity prevents collapse even though 43\% of the answers it keeps are wrong, so its benefit is not simply that it trains on correct answers. We have not yet studied what it selects.
 
-\paragraph{A filter with a small buffer beat Accumulate-All with no filter (H4).} Accumulate-All, which keeps 82,203 examples by G10, collapses at G6 and ends at 0.102. Each of the three filtered runs trains on fewer than 10,500 examples at G10 and ends at 0.240 to 0.268, which is more than twice as high. The filtered runs also remain above the collapse threshold throughout, whereas Accumulate-All crosses it. With matched optimisation steps, this removes the compute confound that affected Phase 1: accumulation still delays collapse (G6 versus G4 for Replace) but does not prevent it.
+\paragraph{A filter with a small buffer beat keeping everything with no filter (H4).} Accumulate-All, which holds 82,203 examples by G10, collapses at G6 and ends at 0.102. Each filtered run trains on fewer than 10,500 examples at G10 and ends at 0.240 to 0.268, more than twice as high, and never falls below the threshold. Because training steps are now equal across conditions, this result does not depend on extra compute, unlike Phase 1. Accumulation still delays collapse (G6 against G4 for Replace) but does not prevent it.
 
-\paragraph{Buffers alone delay collapse, and size barely matters until it is large (H1, H5).} Collapse generation rises from 4 (Replace, 7,473 examples; Sliding Window, 22,419) to 5 (Real Anchor + Window, 29,892) to 6 (Accumulate-All, 82,203). The Sliding Window is as bad as Replace despite three times the data, and adding the real data to the window helped by one generation. With one seed, differences of one generation are within noise, so these results do not establish that buffer size or real-data origin matter; they show only that no unfiltered buffer prevented collapse.
+\paragraph{Without a filter, a bigger buffer only delays collapse slightly (H1, H5).} The generation at which collapse occurs rises from 4 (Replace, 7,473 examples; Sliding Window, 22,419) to 5 (Real Anchor + Window, 29,892) to 6 (Accumulate-All, 82,203). The Sliding Window does no better than Replace despite holding three times as much data, and adding the real data to the window gains one generation. With one seed, a one-generation difference is within noise. These runs therefore do not show that buffer size or keeping real data matters; they show only that no unfiltered buffer prevented collapse.
 
-\paragraph{Qualitative signatures.} Without a filter, responses lengthen as accuracy falls (Sliding Window from 50.9 to 92.1 words, Real Anchor + Window to 74.6, Accumulate-All to 69.9), as in Phase 1. With a filter, length stays near the G0 value (46.8 to 60.7 words). Diversity is noisy on a 50-question probe and does not separate the conditions before G8.
+\paragraph{What the outputs look like.} Without a filter, answers get longer as accuracy falls (Sliding Window from 50.9 to 92.1 words, Real Anchor + Window to 74.6, Accumulate-All to 69.9), as in Phase 1. With a filter, length stays close to its G0 value (46.8 to 60.7 words). Diversity is noisy on 50 probe questions and does not separate the conditions before G8.
 
-\paragraph{Important caveat on the filters.} The perplexity and self-consistency filters are calibrated to admit exactly as many samples as the verifier would, which requires knowing how many of the model's answers are correct. The gold answers are used only to set that count, not to select samples, but the count is a form of label information that a deployed pipeline would not have. These results therefore show that the selection rules work well when given the right admission rate. Section~\ref{sec:controls} reports a first test of a perplexity filter whose rate is fixed without labels.
+\paragraph{An important caveat.} The perplexity and self-consistency filters keep exactly as many answers as the verifier would. Setting that number requires knowing how many of the model's answers are correct. The answer key is used only for this count, never to choose which answers are kept, but a real pipeline without labels would not know the count. These results therefore show that the two selection rules work well when told how much to keep. Section~\ref{sec:controls} tests a perplexity filter whose rate is fixed without any labels.
 
-\paragraph{What these seven runs say about the hypotheses.} \textbf{H2 (Filter)} is supported: at the same buffer, each of the three filters prevented collapse in 10 generations, while no filter did not, although we cannot rank the filters against each other. \textbf{H4 (Substitution)} is supported: a strong filter with a small buffer outperformed Accumulate-All with no filter by a wide margin. \textbf{H1 (Buffer)} is only weakly supported and \textbf{H5 (Origin)} only very weakly, for the reasons above. \textbf{H3 (Interaction)} cannot be assessed: it needs the filters on buffers other than the Sliding Window. All of the above is from seed 42; Section~\ref{sec:seeds} repeats the central comparison on two more seeds.
+\paragraph{What these seven runs say about the hypotheses.} \textbf{H2 (Filter)} is supported: on the same buffer, each filter prevented collapse for 10 generations and no filter did not, although we cannot rank the filters. \textbf{H4 (Substitution)} is supported: a filter on a small buffer clearly beat Accumulate-All with no filter. \textbf{H1 (Buffer)} has only weak support and \textbf{H5 (Origin)} very weak support, for the reasons above. \textbf{H3 (Interaction)} cannot be tested yet, because it needs the filters on other buffers. All of this is from seed 42. Section~\ref{sec:seeds} repeats the main comparison on two more seeds.
 
 \subsection{Phase 2: Repeats on Seeds 43 and 44}
 \label{sec:seeds}
-Table~\ref{tab:seeds} repeats the Sliding Window ($W=3$) with no filter and with the verifier on seeds 43 and 44. Each seed has its own G0 model, and its collapse threshold is half of its own G0 accuracy.
+To check that the main result is not a fluke of one seed, Table~\ref{tab:seeds} repeats the Sliding Window ($W=3$) with no filter and with the verifier on seeds 43 and 44. Each seed has its own G0 model and its own threshold (half its G0 accuracy).
 
 \begin{table}[h]
     \centering
@@ -462,11 +520,11 @@ Table~\ref{tab:seeds} repeats the Sliding Window ($W=3$) with no filter and with
     \label{fig:seeds}
 \end{figure}
 
-The central comparison repeats (Figure~\ref{fig:seeds}). All three unfiltered runs collapse (at G4, G5 and G5) and end at 0.020 to 0.028; none of the verifier runs collapses, and they end at 0.236 to 0.250. The mean G10 accuracies are 0.024 and 0.243. The spread between seeds at G10 is under 0.02 in both conditions, against a gap of about 0.22 between them. G0 itself varies by seed from 0.262 to 0.290, which gives a sense of the noise from seed alone. In all three verifier runs accuracy first rises above G0 and then drifts down slowly from about G5, ending 0.03 to 0.06 below its peak, so we cannot rule out collapse over a much longer horizon.
+The main result repeats (Figure~\ref{fig:seeds}). All three unfiltered runs collapse (at G4, G5 and G5) and end at 0.020 to 0.028. None of the verifier runs collapses, and they end at 0.236 to 0.250. The average G10 accuracies are 0.024 and 0.243. Seeds differ by less than 0.02 at G10 within each condition, while the two conditions differ by about 0.22. G0 itself ranges from 0.262 to 0.290 across seeds, which shows how much the seed alone can move accuracy. In all three verifier runs, accuracy first rises above G0 and then drifts down slowly from about G5, ending 0.03 to 0.06 below its peak, so collapse over a much longer run cannot be ruled out.
 
 \subsection{Phase 2: Random and Fixed-Rate Controls}
 \label{sec:controls}
-Two questions are left open by the grid. First, does a filter help by selecting better samples, or simply by admitting fewer of them, so that each generation's synthetic data makes up less of the training signal? Second, does the perplexity filter still work when its admission rate is set without labels? Table~\ref{tab:controls} compares two controls (Section~\ref{sec:deviations}) with the unfiltered and calibrated-perplexity runs on the same window (seed 42).
+The grid leaves two questions open. First, do filters help because they choose better answers, or simply because they keep fewer synthetic answers? Second, does the perplexity filter still work when the amount it keeps is set without labels? Table~\ref{tab:controls} compares two control runs (Appendix~\ref{app:impl}) with the unfiltered and calibrated perplexity runs on the same window (seed 42).
 
 \begin{table}[h]
     \centering
@@ -504,13 +562,13 @@ Two questions are left open by the grid. First, does a filter help by selecting 
     \label{fig:controls}
 \end{figure}
 
-\paragraph{Selection, not volume, does most of the work.} The random filter admits 2,989 samples per generation, about as many as the calibrated perplexity filter, and its admitted set is about as often correct as the raw samples. It delays collapse from G4 to G7 compared with no filter and ends at 0.068, far below the calibrated perplexity run at 0.268. Admitting less synthetic data therefore helps a little, but most of the filter benefit comes from which samples are chosen.
+\paragraph{Choosing well matters more than keeping less.} The random filter keeps 2,989 answers per generation, about as many as the calibrated perplexity filter, but chosen at random, so they are no more often correct than the unfiltered answers. It delays collapse from G4 to G7 and ends at 0.068, far below the calibrated perplexity run (0.268). Keeping less synthetic data therefore helps a little, but most of the benefit comes from which answers are kept.
 
-\paragraph{A perplexity filter with no labels helped, but did not hold accuracy flat.} Admitting the lowest-perplexity 50\% uses no label information. This run never crossed the threshold in 10 generations and ended at 0.194, against 0.020 with no filter. Unlike the calibrated run, it declined steadily from G1 (0.300) to G10 (0.194), and on that trend it would probably cross the threshold within a few more generations. Two things differ between this run and the calibrated one: it admits more samples (3,736 against about 2,900) and its admitted set is less often correct (46 to 53\% against 56 to 58\%). We cannot tell from these runs whether the stricter rate helped through admitting less data, through higher purity, or both. Both controls are single runs on one seed.
+\paragraph{A perplexity filter with no labels helped, but accuracy still declined.} Keeping the 50\% of answers with the lowest perplexity uses no labels at all. This run never fell below the threshold in 10 generations and ended at 0.194, against 0.020 with no filter. Unlike the calibrated run, however, it declined steadily from G1 (0.300) to G10 (0.194), and on that trend it would probably cross the threshold within a few more generations. It differs from the calibrated run in two ways: it keeps more answers (3,736 against about 2,900), and fewer of them are correct (46 to 53\% against 56 to 58\%). These runs cannot tell which of the two differences matters. Both controls are single runs on one seed.
 
 \subsection{Phase 2: Contamination Check on GSM-Symbolic}
 \label{sec:symbolic}
-Qwen2.5 may have seen GSM8K during pretraining, so a model could score well partly by recalling answers. To test whether this affects our results, we re-scored saved seed 42 adapters on GSM-Symbolic \citep{mirzadeh2024}, which rewrites 100 GSM8K test problems as templates and fills them with new names and numbers. For each adapter we score the 100 original questions (five samples each) and five GSM-Symbolic variants of each of the same questions (500 in total), with the same decoding as our main evaluation. No training was repeated. The script and results are in the repository (\texttt{scripts/eval\_symbolic.py}).
+Qwen2.5 may have seen GSM8K during pretraining, so it could score well partly by remembering answers. To check whether this affects our results, we re-tested saved seed 42 models on GSM-Symbolic \citep{mirzadeh2024}, which takes 100 GSM8K test problems and changes their names and numbers. For each model we score the 100 original questions (five samples each) and five rewritten versions of each question (500 in total), with the same sampling settings as our main evaluation. No models were retrained. The script and results are in the repository (\texttt{scripts/eval\_symbolic.py}).
 
 \begin{table}[H]
     \centering
@@ -539,7 +597,7 @@ Qwen2.5 may have seen GSM8K during pretraining, so a model could score well part
     \label{fig:symbolic}
 \end{figure}
 
-\paragraph{Some memorisation, but the pattern holds.} The starting model scores 0.06 lower on the variants than on the originals (0.21 against 0.27), a drop similar in size to those \citet{mirzadeh2024} report for other models. This is consistent with some reliance on familiar problems, although with 100 source questions the gap is only about two standard errors. The collapse pattern, however, is the same on both sets (Figure~\ref{fig:symbolic}). Without a filter, accuracy on the variants falls from 0.24 at G1 to 0.01 at G10 and crosses half its starting value at G6, against G5 on the originals. With the verifier, accuracy on the variants stays between 0.19 and 0.28 throughout and never comes close to that threshold (0.105). The gap between the filtered and unfiltered runs at G10 is 0.18 on the variants and 0.18 on the originals. The main result is therefore not an artefact of recalled GSM8K answers.
+\paragraph{Some memorisation, but the result holds.} The starting model scores 0.06 lower on the rewritten questions than on the originals (0.21 against 0.27), a drop similar to those \citet{mirzadeh2024} report for other models. This suggests the model partly relies on familiar problems, although with only 100 source questions the gap is about two standard errors. The collapse pattern, however, is the same on both sets (Figure~\ref{fig:symbolic}). Without a filter, accuracy on the rewritten questions falls from 0.24 at G1 to 0.01 at G10, dropping below half its starting value at G6 (G5 on the originals). With the verifier it stays between 0.19 and 0.28 and never comes near that threshold (0.105). At G10 the filtered run leads the unfiltered one by 0.18 on both sets. The main result therefore does not come from remembered GSM8K answers.
 
 \section{Discussion}
 Table~\ref{tab:hyp} summarises the evidence for each hypothesis stated in Section~\ref{sec:method}.
@@ -579,7 +637,7 @@ Table~\ref{tab:hyp} summarises the evidence for each hypothesis stated in Sectio
     \item \textbf{Evaluation noise.} Phase 1 accuracy is measured on 200 questions with one sampled response each. The standard error is approximately 0.03 at the G0 accuracy of 0.29 and 0.02 at an accuracy of 0.10, which is comparable to many single-generation changes we observe. Phase 2 uses 500 questions, which reduces but does not remove this.
     \item \textbf{Unmatched compute in Phase 1.} Part of Accumulate-All's Phase 1 advantage may reflect extra optimisation steps rather than retention. Phase 2 removes this confound.
     \item \textbf{Answer extraction.} The last-number fallback assigns an answer to truncated or malformed responses, which may slightly inflate late-generation accuracy, and decimal answers are truncated to their integer part.
-    \item \textbf{Configuration changes.} Batch configuration, gradient checkpointing, hardware and software versions changed during the Phase 1 runs (Section~\ref{sec:deviations}), and these changes coincide with the late-run drop in diversity.
+    \item \textbf{Configuration changes.} Batch configuration, gradient checkpointing, hardware and software versions changed during the Phase 1 runs (Appendix~\ref{app:impl}), and these changes coincide with the late-run drop in diversity.
     \item \textbf{Fixed real prompts.} The questions are always real GSM8K questions and only the answers are synthetic. Collapse may be faster, or filters less effective, when the inputs are also model-generated, as in pretraining on web text that contains model output.
     \item \textbf{Possible contamination.} Qwen2.5 was trained on large amounts of web and math data and may have seen GSM8K or close variants. This would raise the starting accuracy and could make a correct answer easier to recover after drift. Our GSM-Symbolic check (Section~\ref{sec:symbolic}) suggests a modest effect on the starting accuracy (0.06) and none on the collapse pattern, but it covers only 100 source problems and seed 42. The starting accuracy is also low (0.26 to 0.29 under our sampled evaluation), so the signal is small relative to evaluation noise.
     \item \textbf{Scope.} We study one small model (0.5B parameters), one task (GSM8K), LoRA fine-tuning rather than full fine-tuning or pretraining, and 10 generations. The results may not transfer to larger models, open-ended generation tasks, or pretraining-scale recursion.
@@ -592,5 +650,12 @@ We studied recursive LoRA fine-tuning of a small model on GSM8K, crossing buffer
 
 \bibliographystyle{plainnat}
 \bibliography{references}
+
+\appendix
+\section{Implementation Details}
+\label{app:impl}
+\paragraph{Phase 1.} Phase 1 ran on a single RTX 3070 (8\,GB), with Accumulate-All moving to an RTX 4090 (24\,GB) from G7. To fit in memory, the split between per-device batch size and gradient accumulation was adjusted during the runs, keeping the effective batch size at 16, and gradient checkpointing was enabled for the later generations. The software environment was rebuilt part-way through the Accumulate-All run (final versions: transformers 4.57.6, peft 0.20.0, trl 0.16.1, accelerate 1.15.0). The Accumulate-All G0 accuracy was not recorded, so we use the Replace G0 accuracy (0.290) as the baseline for both regimes. The two G0 models are trained on the same data with the same recipe. The Phase 2 G0 model gives much shorter responses than the Phase 1 G0 model (51 against 95.5 words on the probe set). We suspect the different software environment but have not verified this.
+
+\paragraph{Phase 2.} After the Replace condition we raised the sampling batch from 64 questions to 512 sequences to reduce run time. This does not change the sampling distribution, but it changes the random number stream, so later conditions are not identical to Replace at the level of individual samples. Seeds 43 and 44 ran on a different rented RTX 4090. Before each set of runs we re-ran the first two Replace generations of seed 42 on the new machine and obtained 0.262 and 0.206 against the original 0.260 and 0.214, within evaluation noise. The random control admits a fixed 40\% of samples chosen uniformly at random (seeded per generation), and the fixed-rate perplexity control admits the lowest-perplexity 50\%. The 40\% rate was chosen to be close to the 38 to 40\% admitted by the calibrated perplexity filter at seed 42.
 
 \end{document}

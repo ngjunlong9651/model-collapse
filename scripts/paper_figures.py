@@ -181,5 +181,69 @@ def fig_symbolic() -> None:
     save(fig, "phase2_symbolic")
 
 
+def fig_tails() -> None:
+    """Illustrative simulation of the tail-loss mechanism (no model involved).
+    (a) A 20-outcome Zipf distribution re-estimated each generation from 200
+    samples of the previous estimate: an outcome drawn zero times gets
+    probability 0 and can never return. (b) A Gaussian re-fitted each
+    generation to 100 samples from the previous fit: the spread shrinks."""
+    import numpy as np
+    rng = np.random.default_rng(3)
+    K, N = 20, 200
+    p0 = 1 / np.arange(1, K + 1) ** 1.5; p0 /= p0.sum()
+    hist = [p0]
+    for _ in range(30):
+        hist.append(rng.multinomial(N, hist[-1]) / N)
+    blues = ["#b9d5f5", "#6fa8ea", "#257de0", "#0d3f78"]
+    fig, (a, b) = plt.subplots(1, 2, figsize=(7.0, 2.7))
+    x = np.arange(1, K + 1); w = 0.27
+    for i, (g, col) in enumerate(zip([0, 10, 30], [blues[0], blues[2], blues[3]])):
+        alive = int((hist[g] > 0).sum())
+        a.bar(x + (i - 1) * w, hist[g], w, color=col, label=f"G{g} ({alive} of {K} outcomes left)")
+    a.set_xlabel("Outcome (most to least likely)"); a.set_ylabel("Probability")
+    a.set_xticks([1, 5, 10, 15, 20]); a.grid(axis="x", visible=False)
+    a.legend(frameon=False); a.set_title("(a) Rare outcomes vanish and never return")
+
+    rng = np.random.default_rng(0)
+    mu, sd, fits = 0.0, 1.0, {}
+    for g in range(201):
+        fits[g] = (mu, sd)
+        smp = rng.normal(mu, sd, 100); mu, sd = smp.mean(), smp.std()
+    xs = np.linspace(-3.5, 3.5, 400)
+    for g, col in zip([0, 50, 100, 150], blues):
+        m, s_ = fits[g]
+        b.plot(xs, np.exp(-0.5 * ((xs - m) / s_) ** 2) / (s_ * np.sqrt(2 * np.pi)), color=col,
+               label=f"G{g} (spread {s_:.2f})")
+    b.set_xlabel("Value"); b.set_ylabel("Density"); b.set_ylim(bottom=0)
+    b.legend(frameon=False, loc="upper left", fontsize=7)
+    b.set_title("(b) The distribution narrows to a point")
+    fig.tight_layout()
+    save(fig, "tail_loss")
+
+
+def fig_health() -> None:
+    """Share of sampled training answers that reach a final '#### <number>'
+    line, and their mean length, from the saved samples of each generation's
+    model (phase2_results/output_health.json, seed 42, all 7,473 questions)."""
+    h = json.load(open(RES / "output_health.json"))
+    fig, (a, b) = plt.subplots(1, 2, figsize=(7.0, 2.6))
+    for run, lab, col in [("replace_none_seed42", "Replace", C[0]),
+                          ("sliding_window_w3_none_seed42", "Window, no filter", C[1])]:
+        g = sorted(h[run], key=int)
+        x = [int(k) for k in g]
+        a.plot(x, [100 * h[run][k]["finished"] for k in g], marker="o", color=col, label=lab)
+        b.plot(x, [h[run][k]["words"] for k in g], marker="o", color=col, label=lab)
+    for ax in (a, b):
+        ax.set_xticks(range(0, 10)); ax.set_xticklabels([f"G{i}" for i in range(10)])
+        ax.set_xlabel("Model generation")
+    a.set_ylabel("% of answers"); a.set_ylim(40, 100)
+    a.set_title("(a) Answers that reach a final answer")
+    b.set_ylabel("Words per answer"); b.set_ylim(40, 85)
+    b.set_title("(b) Answers get longer")
+    a.legend(frameon=False, loc="lower left")
+    fig.tight_layout()
+    save(fig, "phase2_health")
+
+
 if __name__ == "__main__":
-    fig_phase1(); fig_replace_loss(); fig_grid(); fig_seeds(); fig_controls(); fig_symbolic()
+    fig_phase1(); fig_replace_loss(); fig_grid(); fig_seeds(); fig_controls(); fig_symbolic(); fig_tails(); fig_health()
